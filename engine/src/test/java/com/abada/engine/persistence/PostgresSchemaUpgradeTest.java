@@ -50,6 +50,18 @@ class PostgresSchemaUpgradeTest {
                 assertThat(result.getInt(1)).isEqualTo(2);
             }
         }
+        // V45: a project resource may be an Entity Type (ADR-004, B1); the earlier kinds stay valid.
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var check = connection.prepareStatement("select pg_get_constraintdef(c.oid) from pg_constraint c"
+                     + " join pg_namespace n on n.oid = c.connamespace"
+                     + " where n.nspname = ? and c.conname = 'ck_project_resource_kind'")) {
+            check.setString(1, schema);
+            try (var result = check.executeQuery()) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString(1)).contains("FORM", "RESOURCE", "TOOL_SERVER", "ENTITY_TYPE");
+            }
+        }
 
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
