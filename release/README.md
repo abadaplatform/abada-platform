@@ -80,3 +80,13 @@ public `https://install.abadaplatform.com/latest` pointer; set
 profile, they only install the bundle and create `.env.prod`; operators must
 edit it, run `doctor prod`, and issue the explicit `up prod` command printed
 by the script.
+
+### Image registry
+
+Releases up to and including 1.2.0 published their images under
+`ghcr.io/bashizip`; those images stay available for existing installations.
+1.2.0 is also under `ghcr.io/abadaplatform` (same digests), where every later
+release is published. The installer and the
+release bundles set the right registry. A production installation that keeps
+its own `.env.prod` must change `ABADA_REGISTRY` to `ghcr.io/abadaplatform`
+when it moves `ABADA_VERSION` past 1.2.0 (it can do so already on 1.2.0).

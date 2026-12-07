@@ -27,13 +27,13 @@ export default defineConfig({
       },
       lastUpdated: true,
       editLink: {
-        baseUrl: 'https://github.com/bashizip/abada-platform/edit/dev/documentation/',
+        baseUrl: 'https://github.com/abadaplatform/abada-platform/edit/dev/documentation/',
       },
       social: [
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/bashizip/abada-platform',
+          href: 'https://github.com/abadaplatform/abada-platform',
         },
       ],
       customCss: ['./src/styles/custom.css'],
@@ -69,6 +69,7 @@ export default defineConfig({
             { label: 'Author processes in APL', slug: 'user/authoring' },
             { label: 'Loops, routes and review decisions', slug: 'user/process-patterns' },
             { label: 'Agent nodes and the Agent Worker', slug: 'user/agent-worker' },
+            { label: 'Deploy from Git with CI', slug: 'user/git-ci-deploy' },
           ],
         },
         {
@@ -100,6 +101,7 @@ export default defineConfig({
             { label: 'Production deployment', slug: 'user/production' },
             { label: 'Production identity', slug: 'user/identity' },
             { label: 'Single-VM server', slug: 'user/server' },
+            { label: 'Install on Kubernetes', slug: 'user/kubernetes' },
             { label: 'Telemetry', slug: 'user/telemetry' },
             { label: 'Privacy and the install report', slug: 'user/privacy' },
             { label: 'Scaling', slug: 'user/scaling' },
