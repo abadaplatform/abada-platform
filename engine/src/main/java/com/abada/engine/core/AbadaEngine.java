@@ -201,6 +201,17 @@ public class AbadaEngine {
 
     @AtomicRuntimeCommand
     public ProcessDefinitionEntity deploy(String projectId, InputStream bpmnXml, BpmnParseOptions options) {
+        return deploy(projectId, bpmnXml, options, null);
+    }
+
+    /**
+     * Deploys a definition and, when {@code source} is given, records the Git commit it was built from on the
+     * new version (G2). A deployment that changes nothing returns the current version unchanged, with the
+     * source recorded when that version was created: versions are immutable.
+     */
+    @AtomicRuntimeCommand
+    public ProcessDefinitionEntity deploy(String projectId, InputStream bpmnXml, BpmnParseOptions options,
+            com.abada.engine.core.versioning.DeploymentSource gitSource) {
         Span span = tracer.spanBuilder("abada.process.deploy").startSpan();
         Timer.Sample deploymentSample = engineMetrics.startBpmnDeploymentTimer();
         boolean succeeded = false;
@@ -288,7 +299,7 @@ public class AbadaEngine {
             }
             ProcessDefinitionEntity persisted = saveProcessDefinition(parseResult, schema, projectId, toolBindings,
                     callTargets.toJson(calls.targets()), formSnapshots.toJson(forms.snapshots()),
-                    entityBindings.toJson(entity.binding()));
+                    entityBindings.toJson(entity.binding()), gitSource);
             historyService.record("PROCESS_DEFINITION_DEPLOYED", null, definition.getId(), null,
                     Map.of("deploymentId", persisted.getDeploymentId(), "version", persisted.getVersion(),
                             "projectId", projectId));
@@ -2603,11 +2614,12 @@ public class AbadaEngine {
 
     private ProcessDefinitionEntity saveProcessDefinition(BpmnParseResult parseResult, DefinitionSchema schema,
             String projectId) {
-        return saveProcessDefinition(parseResult, schema, projectId, null, null, null, null);
+        return saveProcessDefinition(parseResult, schema, projectId, null, null, null, null, null);
     }
 
     private ProcessDefinitionEntity saveProcessDefinition(BpmnParseResult parseResult, DefinitionSchema schema,
-            String projectId, String toolBindings, String pinnedCalls, String pinnedForms, String entityBinding) {
+            String projectId, String toolBindings, String pinnedCalls, String pinnedForms, String entityBinding,
+            com.abada.engine.core.versioning.DeploymentSource source) {
         ParsedProcessDefinition definition = parseResult.definition();
         String checksum = sha256(definition.getRawXml());
         ProcessDefinitionEntity latest = persistenceService
@@ -2639,6 +2651,11 @@ public class AbadaEngine {
         entity.setFormSnapshots(pinnedForms);
         entity.setEntityBinding(entityBinding);
         entity.setDeployedBy(IdentityContext.get().map(Identity::username).orElse(null));
+        if (source != null) {
+            entity.setSourceRepository(source.repository());
+            entity.setSourceRef(source.ref());
+            entity.setSourceCommit(source.commit());
+        }
         try {
             entity.setCompatibilityReport(om.writeValueAsString(parseResult.report()));
         } catch (JsonProcessingException exception) {
