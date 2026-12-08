@@ -145,9 +145,10 @@ every other runtime route; the content column is `content_json` (with
 `entity_change_requests` arrives with B4, which is the first task to use it;
 `entity_key_sequences` holds the `${seq:N}` counter.
 
-Still open in B2: the Studio entity view; per-field provenance names the
-mapping expression and the instance, not yet the node and actor that wrote
-each variable (the engine does not track variable writers today).
+The Studio entity view is in Operations (Entities drawer). Still open in B2:
+per-field provenance names the mapping expression and the instance, not yet
+the node and actor that wrote each variable (the engine does not track
+variable writers today).
 
 ## B1 — Graphical Entity Type editor
 

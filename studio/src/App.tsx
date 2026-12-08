@@ -891,6 +891,10 @@ export default function App() {
             }}
             onOpenDetail={(instance) => openDetailFrom({ view: 'operations' }, instance)}
             onOpenDesigner={() => setCurrentView('designer')}
+            onOpenInstanceById={(instanceId) => {
+              void EngineAPI.getInstance(instanceId, activeProject?.id)
+                .then((instance) => openDetailFrom({ view: 'operations' }, instance)).catch(() => undefined);
+            }}
             onOpenIncident={(incident) => {
               void EngineAPI.getInstance(incident.processInstanceId, activeProject?.id)
                 .then((instance) => openDetailFrom({ view: 'operations' }, instance, incident.activityId)).catch(() => undefined);
