@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { History } from 'lucide-react';
+import { Database, History } from 'lucide-react';
 import { EngineAPI, IncidentDTO, ProcessDefinitionDTO, ProcessInstanceDTO } from '@/api/engine';
 import { Drawer, TooltipProvider } from '@/components/ui';
 import { useInstanceEvents } from '@/hooks/useInstanceEvents';
@@ -7,6 +7,7 @@ import { countPerHour } from '@/lib/run/kpiBuckets';
 import { deriveBusinessLabel, humanize, statusOf } from '@/lib/run/instanceFormat';
 import { IncidentsPanel } from './IncidentsPanel';
 import { VersionsPanel } from './VersionsPanel';
+import { EntitiesPanel } from './EntitiesPanel';
 import { VariablesPanel } from './VariablesPanel';
 import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
 import { OperationsToast } from './OperationsToast';
@@ -39,12 +40,15 @@ export const ProcessOperations: React.FC<{
   onOpenIncident?: (incident: IncidentDTO) => void;
   /** Shown on the empty project: go and deploy something. */
   onOpenDesigner?: () => void;
-}> = ({ projectId, canRetryIncidents = false, canRollBack = false, onOpenInstance, onOpenDetail, onOpenIncident, onOpenDesigner }) => {
+  /** Opens an instance's detail by id (the instance that sealed a Business Entity). */
+  onOpenInstanceById?: (instanceId: string) => void;
+}> = ({ projectId, canRetryIncidents = false, canRollBack = false, onOpenInstance, onOpenDetail, onOpenIncident, onOpenDesigner,
+  onOpenInstanceById }) => {
   if (remembered.projectId !== projectId) Object.assign(remembered, { projectId, filters: DEFAULT_FILTERS, cursorId: undefined });
   const [filters, setFilters] = useState<OverviewFilters>(remembered.filters);
   const [definitions, setDefinitions] = useState<ProcessDefinitionDTO[]>([]);
   const [liveTick, setLiveTick] = useState(0);
-  const [drawer, setDrawer] = useState<'incidents' | 'versions' | null>(null);
+  const [drawer, setDrawer] = useState<'incidents' | 'versions' | 'entities' | null>(null);
   const [variablesFor, setVariablesFor] = useState<ProcessInstanceDTO | null>(null);
   const [variables, setVariables] = useState<Record<string, unknown> | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -156,6 +160,10 @@ export const ProcessOperations: React.FC<{
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${stream === 'live' ? 'bg-mineral-teal abada-live-outline' : 'bg-sand'}`} />
                 {stream === 'live' ? 'Live' : 'Polling'}
               </span>
+              <button type="button" onClick={() => setDrawer('entities')}
+                className="flex items-center gap-1.5 rounded-control border border-hairline bg-charcoal px-3 py-1.5 text-xs font-medium text-sand transition-colors hover:border-hairline-strong hover:text-linen">
+                <Database className="h-3.5 w-3.5" aria-hidden="true" /> Entities
+              </button>
               <button type="button" onClick={() => setDrawer('versions')} disabled={processKeys.length === 0}
                 className="flex items-center gap-1.5 rounded-control border border-hairline bg-charcoal px-3 py-1.5 text-xs font-medium text-sand transition-colors hover:border-hairline-strong hover:text-linen disabled:opacity-50">
                 <History className="h-3.5 w-3.5" aria-hidden="true" /> Versions &amp; rollback
@@ -202,6 +210,12 @@ export const ProcessOperations: React.FC<{
         <Drawer open={drawer === 'versions'} onClose={() => setDrawer(null)} title="Versions and rollback" width={520}>
           <VersionsPanel projectId={projectId} processKeys={processKeys} canRollBack={canRollBack} embedded
             onRolledBack={(key, version) => setNotice({ message: `Rolled ${humanize(key)} back to v${version}` })} />
+        </Drawer>
+        <Drawer open={drawer === 'entities'} onClose={() => setDrawer(null)} title="Business entities" width={880}>
+          <EntitiesPanel projectId={projectId} onOpenInstance={onOpenInstanceById && ((id) => {
+            setDrawer(null);
+            onOpenInstanceById(id);
+          })} />
         </Drawer>
         <Drawer open={variablesFor !== null} onClose={() => setVariablesFor(null)}
           title={variablesFor ? `Variables · ${deriveBusinessLabel(variablesFor).label}` : 'Variables'}>
