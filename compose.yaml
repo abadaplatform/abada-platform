@@ -102,7 +102,7 @@ services:
       ABADA_MODEL_DISCOVERY_ENABLED: ${ABADA_MODEL_DISCOVERY_ENABLED:-true}
       ABADA_PRICE_CATALOG_ENABLED: ${ABADA_PRICE_CATALOG_ENABLED:-true}
       ABADA_PRICE_CATALOG_URL: ${ABADA_PRICE_CATALOG_URL:-https://openrouter.ai/api/v1/models}
-      ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+      ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-6.1-terra}
       ABADA_SCRIPTS_ENABLED: ${ABADA_SCRIPTS_ENABLED:-false}
       ABADA_DELEGATES_ALLOWED_CLASSES: ${ABADA_DELEGATES_ALLOWED_CLASSES:-}
       ABADA_KEYCLOAK_URL: ${ABADA_KEYCLOAK_URL:-http://keycloak.localhost}

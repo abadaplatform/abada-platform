@@ -148,7 +148,7 @@ class AgentWorkerResilienceTest {
             // persists the attempt metadata, while the retry budget drops.
             commands.handleFailure(taskId, new ExternalTaskFailureDto(
                     "worker-1", "LLM gateway returned HTTP 429", "RateLimitException", 3, null,
-                    new AgentAttemptMetadata("gpt-5-mini", "openai-compatible", 1, null,
+                    new AgentAttemptMetadata("gpt-6.1-terra", "openai-compatible", 1, null,
                             List.of(), null, null, "RateLimitException", null)));
 
             var retried = commands.fetchAndLock(new FetchAndLockRequest(

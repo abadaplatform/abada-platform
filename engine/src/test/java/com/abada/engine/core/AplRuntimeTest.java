@@ -244,7 +244,7 @@ class AplRuntimeTest {
             // here the declared model was rate-limited and a fallback model answered.
             externalTaskService.complete(agentJobs.getFirst().id(), "worker-1",
                     Map.of("notify_result", Map.of("handled", true, "_confidence", 93)),
-                    new AgentAttemptMetadata("gpt-5-mini", "openai-compatible", 1, 1_234L,
+                    new AgentAttemptMetadata("gpt-6.1-terra", "openai-compatible", 1, 1_234L,
                             List.of("crm.read"), "notify_result", "abc123", null, 93.0, 412, 96,
                             "gemini-3.6-flash"));
 
@@ -252,7 +252,7 @@ class AplRuntimeTest {
             var task = context.getBean(ExternalTaskRepository.class)
                     .findById(agentJobs.getFirst().id()).orElseThrow();
             assertThat(task.getAgentMetadataJson())
-                    .contains("\"model\":\"gpt-5-mini\"")
+                    .contains("\"model\":\"gpt-6.1-terra\"")
                     .contains("\"provider\":\"openai-compatible\"")
                     .contains("\"attempt\":1")
                     .contains("\"confidence\":93.0");
@@ -264,7 +264,7 @@ class AplRuntimeTest {
                     .findFirst().orElseThrow();
             assertThat(completed.getDetailsJson())
                     .contains("\"agent\"")
-                    .contains("\"model\":\"gpt-5-mini\"")
+                    .contains("\"model\":\"gpt-6.1-terra\"")
                     .contains("\"requestedModel\":\"gemini-3.6-flash\"")
                     .contains("\"tools\":[\"crm.read\"]")
                     .contains("\"confidence\":93.0");
@@ -291,14 +291,14 @@ class AplRuntimeTest {
 
             externalTaskService.handleFailure(agentJobs.getFirst().id(), new ExternalTaskFailureDto(
                     "worker-1", "LLM gateway returned HTTP 429", "RateLimitException", 2, 2_000L,
-                    new AgentAttemptMetadata("gpt-5-mini", "openai-compatible", 1, null,
+                    new AgentAttemptMetadata("gpt-6.1-terra", "openai-compatible", 1, null,
                             List.of(), null, null, "RateLimitException", null)));
 
             var task = context.getBean(ExternalTaskRepository.class)
                     .findById(agentJobs.getFirst().id()).orElseThrow();
             assertThat(task.getAgentMetadataJson())
                     .contains("\"errorType\":\"RateLimitException\"")
-                    .contains("\"model\":\"gpt-5-mini\"");
+                    .contains("\"model\":\"gpt-6.1-terra\"");
 
             var failed = context.getBean(ActivityHistoryRepository.class)
                     .findByProcessInstanceIdOrderByOccurredAtAsc(instance.getId()).stream()

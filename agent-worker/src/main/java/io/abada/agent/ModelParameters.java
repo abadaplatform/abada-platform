@@ -12,7 +12,10 @@ import java.util.regex.Pattern;
  */
 final class ModelParameters {
     private static final Pattern CLAUDE_VERSION = Pattern.compile("claude-(?:[a-z]+-)?(\\d{1,2})(?:[-.](\\d{1,2}))?(?!\\d)");
-    private static final Pattern OPENAI_REASONING = Pattern.compile("(?:o\\d|gpt-5)(?:[-.].*)?");
+    private static final Pattern OPENAI_REASONING = Pattern.compile("(?:o\\d|gpt-(?:[5-9]|1\\d))(?:[-.].*)?");
+    /** OpenAI models that call functions on {@code /chat/completions} only with reasoning turned off. */
+    private static final Pattern TOOLS_WITHOUT_REASONING =
+            Pattern.compile("gpt-(?:5\\.6|6-sol|6-luna|6\\.1-terra)(?:-.*)?");
 
     private ModelParameters() {}
 
@@ -46,12 +49,25 @@ final class ModelParameters {
         return "openai".equals(provider) || openAiModel ? "max_completion_tokens" : "max_tokens";
     }
 
-    /** Removes or renames in {@code body} the parameter a provider's 400 refuses; false when it names none. */
+    /**
+     * Whether a call with tools must send {@code reasoning_effort: none}: these models reason by default, and then
+     * refuse functions. OpenRouter calls them another way and takes both.
+     */
+    static boolean toolsNeedNoReasoning(String provider, String model) {
+        return !"openrouter".equals(provider) && TOOLS_WITHOUT_REASONING.matcher(bareName(model)).matches();
+    }
+
+    /** Changes in {@code body} the parameter a provider's 400 refuses; false when it names none. */
     static boolean dropRefused(Map<String, Object> body, String detail) {
         if (detail == null) return false;
         String normalized = detail.toLowerCase(Locale.ROOT);
         if (normalized.contains("max_completion_tokens") && body.containsKey("max_tokens")) {
             body.put("max_completion_tokens", body.remove("max_tokens"));
+            return true;
+        }
+        if (normalized.contains("reasoning_effort") && normalized.contains("tools") && body.containsKey("tools")
+                && !body.containsKey("reasoning_effort")) {
+            body.put("reasoning_effort", "none");
             return true;
         }
         if (normalized.contains("response_format") && body.remove("response_format") != null) return true;

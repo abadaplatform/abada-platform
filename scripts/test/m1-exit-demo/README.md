@@ -27,7 +27,7 @@ two and a half minutes.
 (`mock_llm.py`) whose `GET /calls` lists every call. The process inputs `mode`
 (`OK`, `INVALID`, `LOW`, `SLOW`) and `caseId` select its reply. Agent workers
 point their OpenAI-compatible endpoint at it, run as two replicas, and use a
-6 s lock. The demo agent uses `gpt-5-mini`, which is on the default allowed
+6 s lock. The demo agent uses `gpt-6.1-terra`, which is on the default allowed
 model list and takes the OpenAI-compatible route.
 
 The script also stores a placeholder key in the dev database's AI provider

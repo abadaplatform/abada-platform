@@ -238,7 +238,7 @@ Combine it with `on_timeout` when the task must also end at some point.
 - id: draft
   type: agent
   model: gemini-3.6-flash
-  fallback_models: [gpt-5-mini]
+  fallback_models: [gpt-6.1-terra]
 ```
 
 The worker tries the next model only when the one before is **unavailable** —
@@ -250,6 +250,8 @@ the attempt waits (the provider's `Retry-After`, then a growing delay capped at
 The attempt telemetry shows the model that answered and the one it replaced:
 
 ![Attempt telemetry with Executed model gpt-5-mini and Fallback for gemini-3.6-flash](../../../assets/screens/tutorial/23-fallback-telemetry.webp)
+
+The screenshot shows `gpt-5-mini`, which OpenAI shut down on 2026-12-11.
 
 ## Let an agent read a document
 

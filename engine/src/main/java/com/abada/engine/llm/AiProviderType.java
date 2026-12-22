@@ -14,7 +14,7 @@ public enum AiProviderType {
     GEMINI("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
             List.of("gemini", "google/"), "gemini-3.6-flash", "google/"),
     OPENAI("openai", "OpenAI", "https://api.openai.com/v1",
-            List.of("gpt-", "o1", "o3", "o4", "openai/"), "gpt-5-mini", "openai/"),
+            List.of("gpt-", "o1", "o3", "o4", "openai/"), "gpt-6.1-terra", "openai/"),
     ANTHROPIC("anthropic", "Anthropic", "https://api.anthropic.com/v1",
             List.of("claude", "anthropic/"), "claude-sonnet-5", "anthropic/"),
     DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1",

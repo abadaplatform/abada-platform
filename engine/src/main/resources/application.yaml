@@ -82,7 +82,7 @@ abada:
       enabled: ${ABADA_PRICE_CATALOG_ENABLED:true}
       url: ${ABADA_PRICE_CATALOG_URL:https://openrouter.ai/api/v1/models}
   agent:
-    allowed-models: ${ABADA_AGENT_ALLOWED_MODELS:gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+    allowed-models: ${ABADA_AGENT_ALLOWED_MODELS:gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-6.1-terra}
   workers:
     first-party:
       - username: ${ABADA_FIRST_PARTY_AGENT_USERNAME:service-account-abada-agent-worker}

@@ -119,7 +119,7 @@ ai:
     key: encryption-key
   # Non-secret provider settings (ABADA_LLM_PROVIDER, ABADA_LLM_MODEL, ...).
   env: {}
-  allowedModels: "gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini"
+  allowedModels: "gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-6.1-terra"
   modelDiscovery: true
   priceCatalog:
     enabled: true
