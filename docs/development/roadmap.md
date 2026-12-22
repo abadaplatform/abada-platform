@@ -5,12 +5,12 @@ This is the only active roadmap. It replaces `roadmap-to-1.0.md`,
 `saas-roadmap.md`, which are kept for history in `docs/archive/`. Release publication gates in
 `1.0-rc-publication-gates.md` still apply to every candidate.
 
-Last reviewed: 2026-12-06. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
+Last reviewed: 2026-12-22. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
 (1.1.0 on 2026-10-14); M5 shipped as 1.2.0 (tagged 2026-11-12, published
 2026-11-22). The public launch is no longer on 1.2.0: it waits for **1.3.0, the
 launch release** (Git sync, Business Entities, Kubernetes; see below), planned
-for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, G4, B5 and
-M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
+for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, G4, B5,
+U1–U4 and M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
 
 ## 1.3.0 — the launch release
 
@@ -24,17 +24,24 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects | G4 two-way sync and the VS Code extension |
 | Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
+| Model upgrade gate | U0 requests adapted to recent models | U1 manual proposal and paired replay, U2 quality and thresholds, then U3 and U4 |
 | Other | — | N1 Office files, SDK track L1–L7, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
 Migration numbers: B1 takes `V45`, B2 `V46` and G2 `V47`.
 
+Progress on 2026-12-22: C1, C2 and G2 are merged on `dev`, with the engine side
+of B1 and B2 (the read and verify API included, planned for this week). G1,
+planned for 12-07 → 12-13, is late: its pull request is open and it moves to
+this week. The Studio entity view (B2) is also in an open pull request. U0
+joined the scope on 2026-12-22.
+
 | Week (2026–2027) | Git sync | Business Entities | Kubernetes |
 | --- | --- | --- | --- |
 | 12-07 → 12-13 | G1 | B1 engine side (`ENTITY_TYPE`, validation) | C1 |
 | 12-14 → 12-20 | G2 | B2 seal, hash chain, signature | C2 |
-| 12-21 → 12-27 | — | B2 read and verify API | C3 |
+| 12-21 → 12-27 | G1 (moved from 12-07) | B2 Studio entity view | C3 |
 | 12-28 → 01-03 | G3 | B1 graphical editor in Studio | — |
 | 01-04 → 01-10 | G3 | B3 | — |
 | 01-11 → 01-17 | — | B4 | 1.3.0-rc.1 and gate report |
@@ -203,8 +210,8 @@ opt-in and off by default; both distributions run the same images and
 migrations; nothing new contacts us; the Compose release gate keeps running
 unchanged next to the new Kubernetes gate.
 
-- [ ] C1 Helm chart (`charts/abada`, OCI on ghcr): engine, Studio and agent worker; autoscaling and disruption budgets; Ingress or Gateway API; NetworkPolicy; non-root and read-only root filesystem; `existingSecret` for every credential; external PostgreSQL and OIDC required; RustFS or an S3-compatible endpoint for files; values profiles for on-premises, GKE and EKS; replaces `k8s/base`
-- [ ] C2 Engine on Kubernetes: leases released and in-flight commands finished on SIGTERM; Flyway run by a Helm pre-install/pre-upgrade Job, engine pods validate only; no dependency on local `/app/data`; every `@Scheduled` job proven safe with N replicas (model discovery and price catalog included); Studio runtime configuration from environment
+- [x] C1 Helm chart (`charts/abada`, OCI on ghcr): engine, Studio and agent worker; autoscaling and disruption budgets; Ingress or Gateway API; NetworkPolicy; non-root and read-only root filesystem; `existingSecret` for every credential; external PostgreSQL and OIDC required; RustFS or an S3-compatible endpoint for files; values profiles for on-premises, GKE and EKS; replaces `k8s/base`
+- [x] C2 Engine on Kubernetes: leases released and in-flight commands finished on SIGTERM; Flyway run by a Helm pre-install/pre-upgrade Job, engine pods validate only; no dependency on local `/app/data`; every `@Scheduled` job proven safe with N replicas (model discovery and price catalog included); Studio runtime configuration from environment (the pod-kill and rolling-upgrade scenarios with work in flight run in the C3 gate)
 - [ ] C3 Kubernetes gate in CI: chart lint and schema check, install on kind, the release end-to-end test against it, pod-kill and rolling-upgrade scenarios with no duplicate state transition
 - [ ] C4 Cloud object stores: AWS S3 and GCP Cloud Storage behind the existing `ObjectStore` interface, with server-side encryption and workload identity; RustFS stays the default and the only store in Compose
 - [ ] C5 Managed PostgreSQL: Cloud SQL and Amazon RDS certified; lease acquisition (`SKIP LOCKED`, advisory locks) tested behind PgBouncer in transaction mode or the limitation documented; optional IAM database authentication
@@ -287,10 +294,26 @@ an entity at start or mid-run, to read a pinned version or to change it.
 
 - [x] B0 Decision: ADR-004, task specifications, roadmap entry
 - [ ] B1 Entity Types: `ENTITY_TYPE` project resource, validation, graphical Studio editor like the Form Designer with the YAML side by side or behind a switch, Git sync export and import (engine side done: resource kind, schema, rules, validation; see [`entity-types.md`](../reference/entity-types.md))
-- [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view
+- [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view (engine side done: tables, mapping checks, sealing, signature, API; see [`business-entities.md`](../reference/business-entities.md); the Studio view is still open)
 - [ ] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version
 - [ ] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check
 - [ ] B5 Compliance: per-entity keys and crypto-shredding for personal data, retention and legal hold, evidence export and offline verifier
+
+## Track — Model upgrade gate (U0 in 1.3.0, the rest after the launch)
+
+Added and decided on 2026-12-22. Before a team moves an agent to a new model,
+Abada should show, on that team's own past cases, what changes in quality,
+tokens, cost and speed. The base exists: every model call is journaled (E11)
+and a proposal can be replayed on real cases before approval (E15). Missing
+today: a way to propose a model change by hand, a replay of the current model
+under the same conditions as the candidate, and quality, token and latency
+measures. As everywhere else, nothing is switched without a person's approval.
+
+- [ ] U0 (1.3.0) Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sends today
+- [ ] U1 (first release after the launch) Manual proposal "try another model" on an agent node; each case replayed on the current model and on the candidate under the same conditions; tokens, cost and duration measured; the estimate uses the candidate's price
+- [ ] U2 (same release as U1) Quality per field and against the recorded human verdict; thresholds in the approval policy; comparison table in Studio with diverging cases side by side
+- [ ] U3 (later) Tool calls replayed from the journal, and file inputs; until then an agent that uses tools is reported as inconclusive, never as validated
+- [ ] U4 (later) Notice when the provider offers a newer model than the one a node uses
 
 ## Parallel track — design partners
 
