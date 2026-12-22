@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug. For security problems, use a
-        [private advisory](https://github.com/bashizip/abada-platform/security/advisories/new) instead.
+        [private advisory](https://github.com/abadaplatform/abada-platform/security/advisories/new) instead.
   - type: input
     id: version
     attributes:
@@ -37,7 +37,7 @@ body:
         - One-line installer
         - "./release/abada-platform up dev"
         - Production Compose
-        - Kubernetes (k8s/)
+        - Kubernetes (Helm chart)
         - Engine only (spring-boot:run)
         - Other
   - type: textarea

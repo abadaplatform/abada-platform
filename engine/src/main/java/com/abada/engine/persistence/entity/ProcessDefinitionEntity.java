@@ -73,6 +73,10 @@ public class ProcessDefinitionEntity {
     @Column(name = "form_snapshots", columnDefinition = "TEXT")
     private String formSnapshots;
 
+    /** The Business Entity binding and Entity Type version pinned at deployment (JSON, V46); null when none. */
+    @Column(name = "entity_binding", columnDefinition = "TEXT")
+    private String entityBinding;
+
     /** The version this one restores when it was created by a rollback (V35); null otherwise. */
     @Column(name = "rollback_of")
     private Integer rollbackOf;
@@ -85,12 +89,34 @@ public class ProcessDefinitionEntity {
     @Column(name = "deploy_comment")
     private String deployComment;
 
+    /** Git repository the version was deployed from (G2, V47); null when the deployer gave none. */
+    @Column(name = "source_repository", length = 500)
+    private String sourceRepository;
+
+    /** Git ref (branch or tag) the version was deployed from (G2, V47). */
+    @Column(name = "source_ref", length = 255)
+    private String sourceRef;
+
+    /** Git commit SHA the version was deployed from (G2, V47), lowercase hex. */
+    @Column(name = "source_commit", length = 64)
+    private String sourceCommit;
+
+    public String getSourceRepository() { return sourceRepository; }
+    public void setSourceRepository(String value) { this.sourceRepository = value; }
+    public String getSourceRef() { return sourceRef; }
+    public void setSourceRef(String value) { this.sourceRef = value; }
+    public String getSourceCommit() { return sourceCommit; }
+    public void setSourceCommit(String value) { this.sourceCommit = value; }
+
     public Integer getRollbackOf() { return rollbackOf; }
     public void setRollbackOf(Integer value) { this.rollbackOf = value; }
     public String getDeployedBy() { return deployedBy; }
     public void setDeployedBy(String value) { this.deployedBy = value; }
     public String getDeployComment() { return deployComment; }
     public void setDeployComment(String value) { this.deployComment = value; }
+
+    public String getEntityBinding() { return entityBinding; }
+    public void setEntityBinding(String value) { this.entityBinding = value; }
 
     public String getFormSnapshots() { return formSnapshots; }
     public void setFormSnapshots(String value) { this.formSnapshots = value; }
