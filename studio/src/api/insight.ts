@@ -1,5 +1,5 @@
 import { config } from '@/config/runtime';
-import { authenticatedFetch } from '@/api/authenticatedFetch';
+import { apiError, authenticatedFetch } from '@/api/authenticatedFetch';
 import { aplToWorkflow, parseAPLYaml } from '@/lib/apl/parser';
 import { WorkflowDiffSnapshot, DiffNodeChange, DiffEdgeChange } from '@/lib/aiDiff/types';
 
@@ -180,6 +180,14 @@ export class InsightAPI {
       throw new Error(`Insight review failed: ${res.statusText} - ${body}`);
     }
     return res.json();
+  }
+
+  /** The proposal as a patch for the project folder, to apply through a pull request (`git apply`). */
+  static async downloadPatch(id: number, projectId: string): Promise<Blob> {
+    const res = await authenticatedFetch(`${this.BASE_URL}/projects/${projectId}/insight/proposals/${id}/patch`,
+      { headers: this.getHeaders() });
+    if (!res.ok) throw await apiError(res);
+    return res.blob();
   }
 
   private static async replayCall<T>(projectId: string, proposalId: number, path: string, init?: RequestInit): Promise<T> {

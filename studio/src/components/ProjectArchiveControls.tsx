@@ -13,6 +13,8 @@ import {
 interface ProjectArchiveControlsProps {
   projectId: string;
   disabled?: boolean;
+  /** A Git-managed project takes files from its branch only; export stays available. */
+  canImport?: boolean;
   onImported: () => void;
 }
 
@@ -47,7 +49,7 @@ const countByAction = (result: ProjectImportResult): Partial<Record<ProjectImpor
 };
 
 export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
-  projectId, disabled = false, onImported,
+  projectId, disabled = false, canImport = true, onImported,
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,11 +204,11 @@ export const ProjectArchiveControls: React.FC<ProjectArchiveControlsProps> = ({
         className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
         <Download className="w-3.5 h-3.5" />
       </button>
-      <button title="Import project folder (ZIP)" aria-label="Import project folder" disabled={disabled || busy}
+      {canImport && <button title="Import project folder (ZIP)" aria-label="Import project folder" disabled={disabled || busy}
         onClick={() => input.current?.click()}
         className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderInput className="w-3.5 h-3.5" />}
-      </button>
+      </button>}
       <input ref={input} type="file" accept=".zip,application/zip" className="hidden" data-testid="project-import-file"
         onChange={(event) => {
           const file = event.target.files?.[0];

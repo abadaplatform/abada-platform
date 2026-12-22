@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GitLinkAPI } from '@/api/gitLink';
 import { ProjectAPI, type Project, type ProjectDocument, type ProjectTreeNode } from '@/api/projects';
 import {
   ensureLeadTriageStarter,
@@ -50,6 +51,17 @@ const mockMembership = () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Lead Triage starter', () => {
+  beforeEach(() => { vi.spyOn(GitLinkAPI, 'get').mockResolvedValue({ linked: false }); });
+
+  it('leaves a starter that follows a Git branch alone', async () => {
+    vi.spyOn(GitLinkAPI, 'get').mockResolvedValue({ linked: true });
+    const members = vi.spyOn(ProjectAPI, 'members');
+    const createResource = vi.spyOn(ProjectAPI, 'createResource');
+    expect((await ensureLeadTriageStarter([project])).project).toBe(project);
+    expect(members).not.toHaveBeenCalled();
+    expect(createResource).not.toHaveBeenCalled();
+  });
+
   it('produces a non-overlapping left-to-right diagram', () => {
     const workflow = aplToWorkflow(parseAPLYaml(LEAD_TRIAGE_APL));
     const positions = workflow.nodes.map((node) => `${node.x}:${node.y}`);

@@ -30,6 +30,8 @@ interface ProjectExplorerProps {
   onRemoveDocument: (documentId: string) => void;
   onNewWorkflow: () => void;
   refreshKey?: number;
+  /** A Git-managed project: files open, and nothing here changes them. */
+  readOnly?: boolean;
 }
 
 type RowKind = 'folder' | 'document' | 'resource';
@@ -97,6 +99,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
   onRemoveDocument,
   onNewWorkflow,
   refreshKey = 0,
+  readOnly = false,
 }) => {
   const [tree, setTree] = useState<ProjectTreeNode[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -376,7 +379,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
               <Lock className="w-3 h-3 text-desert-rose/70 shrink-0" />
             </span>
           )}
-          <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+          {!readOnly && <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
             {domainOf(node.path) === 'processes' ? (
               <button title="New process" disabled={busy}
                 onClick={(event) => { event.stopPropagation(); onNewWorkflow(); }}
@@ -427,7 +430,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
                 </button>
               </>
             )}
-          </span>
+          </span>}
         </div>
       {renaming && renaming.kind === 'folder' && renaming.id === node.id && (
         <form className="flex items-center gap-1 px-2 ml-6" style={{ paddingLeft: 20 + depth * 14 }}
@@ -476,7 +479,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
         >
           <FileText className={`w-4 h-4 shrink-0 ${active ? 'text-saffron' : 'text-sand'}`} />
           <span className="text-xs truncate flex-1">{node.name}</span>
-          <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+          {!readOnly && <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
             <button title="Rename" disabled={busy}
               onClick={(event) => { event.stopPropagation(); startRename('document', node.id, node.name); }}
               className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
@@ -492,7 +495,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
               className="p-1 rounded hover:bg-charcoal text-sand hover:text-desert-rose">
               <Archive className="w-3 h-3" />
             </button>
-          </span>
+          </span>}
         </div>
         {renaming && renaming.kind === 'document' && renaming.id === node.id && (
           <form className="flex items-center gap-1 px-2" style={{ paddingLeft: 20 + depth * 14 }}
@@ -522,7 +525,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
         >
           <Icon className={`w-4 h-4 shrink-0 ${kind === 'FORM' ? 'text-mineral-teal' : kind === 'TOOL_SERVER' ? 'text-saffron' : kind === 'ENTITY_TYPE' ? 'text-mineral-teal' : 'text-amethyst'}`} />
           <span className="text-xs truncate flex-1">{node.name}</span>
-          <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+          {!readOnly && <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
             <button title="Rename" disabled={busy}
               onClick={(event) => { event.stopPropagation(); startRename('resource', node.id, node.name); }}
               className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
@@ -545,7 +548,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
               className="p-1 rounded hover:bg-charcoal text-sand hover:text-desert-rose">
               <Trash2 className="w-3 h-3" />
             </button>
-          </span>
+          </span>}
         </div>
         {renaming && renaming.kind === 'resource' && renaming.id === node.id && (
           <form className="flex items-center gap-1 px-2" style={{ paddingLeft: 20 + depth * 14 }}
@@ -618,7 +621,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
   const renderPreview = (): React.ReactElement | null => {
     if (!preview) return null;
 
-    if (preview.kind === 'FORM') {
+    if (preview.kind === 'FORM' && !readOnly) {
       let schema: FormSchema;
       try {
         schema = JSON.parse(base64ToText(preview.contentBase64));
@@ -687,7 +690,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
             )}
           </div>
           <div className="flex items-center justify-between pt-2">
-            <label className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline cursor-pointer">
+            {readOnly ? <span className="text-[11px] text-sand">Read-only: managed by Git</span> : <label className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline cursor-pointer">
               <FileUp className="w-3.5 h-3.5" />
               Replace Content
               <input type="file" className="hidden"
@@ -695,7 +698,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
                   const file = event.target.files?.[0];
                   if (file) void replacePreview(preview, file);
                 }} />
-            </label>
+            </label>}
             <div className="flex gap-2">
               <button onClick={() => downloadPreview(preview)}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline">
@@ -826,12 +829,12 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
           Project
         </span>
         <div className="flex items-center gap-0.5">
-          <button title="New Process" disabled={busy}
+          {!readOnly && <button title="New Process" disabled={busy}
             onClick={onNewWorkflow}
             className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">
             <Plus className="w-3.5 h-3.5" />
-          </button>
-          <ProjectArchiveControls projectId={projectId} disabled={busy} onImported={() => void refetch()} />
+          </button>}
+          <ProjectArchiveControls projectId={projectId} disabled={busy} canImport={!readOnly} onImported={() => void refetch()} />
           <button title="Refresh Project Files" disabled={busy}
             onClick={() => void refetch()}
             className="p-1 rounded hover:bg-charcoal text-sand hover:text-linen">

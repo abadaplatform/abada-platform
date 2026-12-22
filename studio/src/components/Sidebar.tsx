@@ -24,6 +24,8 @@ interface SidebarProps {
   onOpenInstanceDetail?: (instance: ProcessInstanceDTO) => void;
   instancesRefreshKey?: number;
   treeRefreshKey?: number;
+  /** A Git-managed project: no palette, and the files cannot be changed. */
+  readOnly?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -35,14 +37,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAddNode,
   onNewWorkflowModal,
   projectId,
-  activeTab,
+  activeTab: requestedTab,
   onTabChange,
   selectedInstanceId,
   onSelectInstance,
   onOpenInstanceDetail,
   instancesRefreshKey = 0,
   treeRefreshKey = 0,
+  readOnly = false,
 }) => {
+  const activeTab = readOnly && requestedTab === 'palette' ? 'files' : requestedTab;
   const [instances, setInstances] = useState<ProcessInstanceDTO[]>([]);
   const [isLoadingInstances, setIsLoadingInstances] = useState<boolean>(false);
   const [definitions, setDefinitions] = useState<ProcessDefinitionDTO[]>([]);
@@ -102,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <FolderTree className="w-3.5 h-3.5 text-saffron" />
           <span>Project</span>
         </button>
-        <button
+        {!readOnly && <button
           onClick={() => onTabChange('palette')}
           className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 ${
             activeTab === 'palette'
@@ -112,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Layers className="w-3.5 h-3.5 text-amethyst" />
           <span>Palette</span>
-        </button>
+        </button>}
         <button
           onClick={() => onTabChange('instances')}
           className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 ${
@@ -139,6 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onRemoveDocument={onRemoveDocument}
               onNewWorkflow={onNewWorkflowModal}
               refreshKey={treeRefreshKey}
+              readOnly={readOnly}
             />
           ) : (
             <div className="text-xs text-sand text-center p-4 bg-charcoal rounded-xl border border-hairline">

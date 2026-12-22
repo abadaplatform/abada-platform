@@ -8,3 +8,6 @@ export const SectionScope = createContext('node');
  * `null` shows every section as a foldable group.
  */
 export const ActiveSection = createContext<string | null>(null);
+
+/** True where the fields only show values: sections stay open, because a disabled fieldset disables their headings too. */
+export const ReadOnlyFields = createContext(false);

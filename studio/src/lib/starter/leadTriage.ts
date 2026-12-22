@@ -1,3 +1,4 @@
+import { GitLinkAPI } from '@/api/gitLink';
 import { Project, ProjectAPI, ProjectDocument, ProjectTreeNode } from '@/api/projects';
 import { aplToWorkflow, parseAPLYaml } from '@/lib/apl/parser';
 import { applyPositions, computeLayout } from '@/lib/layout/elkLayout';
@@ -169,6 +170,9 @@ export async function ensureLeadTriageStarter(available: Project[]): Promise<Sta
       );
     }
     available = [...available, project];
+  } else if ((await GitLinkAPI.get(project.id)).linked) {
+    // The starter now follows a Git branch: its files come from there.
+    return { projects: available, project };
   }
 
   const canSeed = project.currentUserRoles.includes('OWNER')

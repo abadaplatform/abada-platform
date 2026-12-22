@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Sparkles, Loader2, CheckCircle2, XCircle, Brain } from 'lucide-react';
+import { Sparkles, Loader2, CheckCircle2, XCircle, Brain, FileDiff } from 'lucide-react';
 import { InsightAPI, InsightProposalSummary, InsightProposalDetail } from '@/api/insight';
+import { saveBlob } from '@/api/files';
 import { ReplayPanel } from './ReplayPanel';
 import { useToast } from '@/components/ToastContext';
 import { useAiProvidersVersion } from '@/lib/aiProviderEvents';
 
 interface InsightPanelProps {
   projectId?: string;
+  /** The project follows a Git branch (G3): approval gives a patch instead of a new version. */
+  gitManaged?: boolean;
 }
 
-export const InsightPanel: React.FC<InsightPanelProps> = ({ projectId }) => {
+export const InsightPanel: React.FC<InsightPanelProps> = ({ projectId, gitManaged = false }) => {
   const { showToast } = useToast();
   const [proposals, setProposals] = useState<InsightProposalSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -42,18 +45,28 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ projectId }) => {
     try {
       const detail = selectedProposal;
       if (!detail) return;
-      await InsightAPI.reviewProposal(
+      const reviewed = await InsightAPI.reviewProposal(
         proposalId,
         approved ? 'APPROVE' : 'REJECT',
         approved ? 'Approved from Insight panel' : 'Rejected from Insight panel',
         detail.updatedAt,
         projectId,
       );
-      showToast('success', approved ? 'Proposal approved' : 'Proposal rejected');
+      showToast('success', !approved ? 'Proposal rejected' : reviewed.status === 'APPROVED'
+        ? 'Proposal approved. Download its patch and apply it in the repository.' : 'Proposal approved');
       void load();
       setSelectedProposal(null);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Review failed');
+    }
+  };
+
+  const downloadPatch = async (proposalId: number) => {
+    if (!projectId) return;
+    try {
+      saveBlob(await InsightAPI.downloadPatch(proposalId, projectId), `insight-${proposalId}.patch`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'The patch could not be downloaded');
     }
   };
 
@@ -62,6 +75,8 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ projectId }) => {
       case 'DRAFT':
       case 'IN_REVIEW':
         return <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F4A261]/20 text-[#F4A261] font-medium">Pending</span>;
+      case 'APPROVED':
+        return <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#2A9D8F]/20 text-[#2A9D8F] font-medium">Approved, waiting for Git</span>;
       case 'ADOPTED':
         return <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#2A9D8F]/20 text-[#2A9D8F] font-medium">Approved</span>;
       case 'REJECTED':
@@ -172,6 +187,20 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ projectId }) => {
                   <pre className="text-[11px] text-[#EAE3D9] font-mono bg-[#1A1614] rounded-lg p-3 overflow-auto max-h-64">
                     {selectedProposal.proposedSource}
                   </pre>
+                </div>
+              )}
+
+              {projectId && selectedProposal.proposedSource && (gitManaged || selectedProposal.status === 'APPROVED') && (
+                <div className="bg-[#25201D] border border-[#3A322E] rounded-xl p-4 space-y-2">
+                  <p className="text-xs text-[#A89F91]">
+                    This project is managed by Git, so an approved proposal is not adopted here. Apply its patch in the repository
+                    (<code className="font-mono text-[#EAE3D9]">git apply insight-{selectedProposal.id}.patch</code>) and merge it: the
+                    proposal is marked as adopted when that commit is deployed.
+                  </p>
+                  <button onClick={() => void downloadPatch(selectedProposal.id)}
+                    className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[#3A322E] text-[#EAE3D9] hover:border-[#9D4EDD]/50">
+                    <FileDiff className="w-3.5 h-3.5" /> Download patch
+                  </button>
                 </div>
               )}
 
