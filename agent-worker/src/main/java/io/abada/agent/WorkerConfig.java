@@ -29,7 +29,8 @@ public record WorkerConfig(
         Duration maxTimeout,
         StructuredOutput structuredOutput,
         Duration startupRetryBudget,
-        Duration credentialsTtl) {
+        Duration credentialsTtl,
+        OpenRouterDataCollection openRouterDataCollection) {
 
     /**
      * How the worker asks OpenAI-compatible providers for structured output when a
@@ -73,6 +74,21 @@ public record WorkerConfig(
 
     /** How long engine-provided AI credentials are cached ({@code ABADA_AGENT_CREDENTIALS_TTL_MS}). */
     public static final Duration DEFAULT_CREDENTIALS_TTL = Duration.ofSeconds(60);
+
+    public WorkerConfig(
+            URI engineUrl, String engineToken, URI tokenUrl, String oidcClientId,
+            String oidcClientSecret, URI llmBaseUrl, String llmApiKey,
+            URI openAiBaseUrl, String openAiApiKey,
+            String defaultModel, String workerId, Set<String> allowedModels, Duration pollInterval,
+            Duration lockDuration, int maxTasks, Set<String> allowedTools, Set<String> localAckTopics,
+            Duration maxTimeout, StructuredOutput structuredOutput, Duration startupRetryBudget,
+            Duration credentialsTtl) {
+        this(engineUrl, engineToken, tokenUrl, oidcClientId, oidcClientSecret,
+                llmBaseUrl, llmApiKey, openAiBaseUrl, openAiApiKey,
+                defaultModel, workerId, allowedModels, pollInterval, lockDuration, maxTasks, allowedTools,
+                localAckTopics, maxTimeout, structuredOutput, startupRetryBudget, credentialsTtl,
+                OpenRouterDataCollection.DENY);
+    }
 
     public WorkerConfig(
             URI engineUrl, String engineToken, URI tokenUrl, String oidcClientId,
@@ -152,7 +168,8 @@ public record WorkerConfig(
                 StructuredOutput.parse(env.get("ABADA_AGENT_STRUCTURED_OUTPUT")),
                 startupRetryBudget(env),
                 Duration.ofMillis(longValue(env, "ABADA_AGENT_CREDENTIALS_TTL_MS", DEFAULT_CREDENTIALS_TTL.toMillis(),
-                        1_000, 3_600_000))
+                        1_000, 3_600_000)),
+                OpenRouterDataCollection.parse(env.get(OpenRouterDataCollection.VARIABLE))
         );
     }
 

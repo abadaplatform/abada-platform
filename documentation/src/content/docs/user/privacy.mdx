@@ -88,6 +88,10 @@ to delete "my" record cannot be matched to one.
 | Public price catalog (`openrouter.ai` by default) | Once a day | Nothing: a plain `GET` of the public model list, no key, no identifier | `ABADA_PRICE_CATALOG_ENABLED=false` (the release snapshot then prices what it knows), or point `ABADA_PRICE_CATALOG_URL` at a mirror |
 | Your identity provider, database, telemetry collector | As configured | What each needs | Their own settings |
 
+With OpenRouter, a call is passed on to one of the companies that host the
+model. By default Abada asks OpenRouter to use only hosts that do not collect
+user data. `ABADA_LLM_OPENROUTER_DATA_COLLECTION=allow` lifts that rule.
+
 ## Opt out
 
 ```bash

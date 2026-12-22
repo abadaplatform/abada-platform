@@ -1,5 +1,6 @@
 package com.abada.engine.insight;
 
+import com.abada.engine.llm.OpenRouterDataCollection;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -85,6 +86,8 @@ public class InsightProperties {
 
     @Value("${abada.insight.llm.openrouter.title:Abada Studio}")
     private String openRouterTitle;
+
+    private OpenRouterDataCollection openRouterDataCollection = OpenRouterDataCollection.DENY;
 
     public boolean isEnabled() {
         return enabled;
@@ -180,5 +183,15 @@ public class InsightProperties {
 
     public String getOpenRouterTitle() {
         return openRouterTitle;
+    }
+
+    public OpenRouterDataCollection getOpenRouterDataCollection() {
+        return openRouterDataCollection;
+    }
+
+    /** Set by Spring at startup, so that an unknown value stops the engine instead of relaxing the rule. */
+    @Value("${abada.insight.llm.openrouter.data-collection:${ABADA_LLM_OPENROUTER_DATA_COLLECTION:deny}}")
+    public void setOpenRouterDataCollection(String value) {
+        this.openRouterDataCollection = OpenRouterDataCollection.parse(value);
     }
 }

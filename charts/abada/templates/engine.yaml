@@ -140,6 +140,8 @@ spec:
               value: {{ $e.scriptsEnabled | quote }}
             - name: ABADA_MODEL_DISCOVERY_ENABLED
               value: {{ .Values.ai.modelDiscovery | quote }}
+            - name: ABADA_LLM_OPENROUTER_DATA_COLLECTION
+              value: {{ .Values.ai.openRouterDataCollection | quote }}
             - name: ABADA_PRICE_CATALOG_ENABLED
               value: {{ .Values.ai.priceCatalog.enabled | quote }}
             - name: ABADA_PRICE_CATALOG_URL

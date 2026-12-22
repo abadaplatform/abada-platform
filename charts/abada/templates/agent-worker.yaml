@@ -74,6 +74,8 @@ spec:
                   name: {{ $w.auth.existingSecret }}
                   key: {{ $w.auth.tokenKey }}
             {{- end }}
+            - name: ABADA_LLM_OPENROUTER_DATA_COLLECTION
+              value: {{ .Values.ai.openRouterDataCollection | quote }}
             - name: ABADA_AGENT_MAX_TASKS
               value: {{ $w.maxTasks | quote }}
             - name: ABADA_AGENT_POLL_INTERVAL_MS

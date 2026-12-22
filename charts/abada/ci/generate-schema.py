@@ -109,6 +109,7 @@ files["properties"]["bucket"] = non_empty
 
 p["rustfs"]["properties"]["existingSecret"] = optional_secret_name
 p["ai"]["properties"]["existingSecret"] = optional_secret_name
+p["ai"]["properties"]["openRouterDataCollection"] = {"type": "string", "enum": ["deny", "allow"]}
 p["ai"]["properties"]["encryptionKey"]["properties"]["existingSecret"] = optional_secret_name
 
 aw = p["agentWorker"]["properties"]
