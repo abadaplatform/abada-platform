@@ -6,7 +6,8 @@ an existing Secret, NetworkPolicy, non-root pods with a read-only root
 filesystem, autoscaling and disruption budgets, schema migrations in a
 pre-install / pre-upgrade Job and a graceful shutdown that hands background
 work to the other pods. Status: implemented, not yet
-certified (M7 C1; certification by the C3 gate and C8).
+certified: the release gate runs on kind (M7 C3); certification needs the C8
+reference cluster.
 
 ```bash
 helm install abada oci://ghcr.io/abadaplatform/charts/abada --version 1.3.0 \
@@ -22,5 +23,6 @@ helm install abada oci://ghcr.io/abadaplatform/charts/abada --version 1.3.0 \
 | `ci/schema-tests.sh` | Lint, render, schema rejections and kubeconform for every profile |
 | `ci/kind-smoke.sh` | Checks a `values-dev.yaml` install through the ingress |
 | `ci/kind-c2.sh` | Migration Job, read-only filesystem, shutdown drain and an upgrade on kind (M7 C2) |
+| `ci/kind-c3.sh`, `ci/gate/` | The release gate: end-to-end test, pod kills and a rolling upgrade with work in flight (M7 C3) |
 
 Operator guide: [docs/operations/kubernetes.md](../../docs/operations/kubernetes.md).

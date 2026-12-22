@@ -164,15 +164,27 @@ charts/abada/ci/schema-tests.sh          # lint, render, schema rejections, kube
 python3 charts/abada/ci/generate-schema.py   # after a change to values.yaml
 ```
 
-The `Helm chart` workflow runs these checks, builds the engine image from the
-commit and installs `values-dev.yaml` on kind with it
+The `Helm chart` workflow runs these checks, builds the engine, Studio and
+worker images from the commit (a release tag uses the published images) and
+installs `values-dev.yaml` on kind with them
 (`charts/abada/ci/kind-smoke.sh`): Studio and `/config.js` through the
 ingress, engine readiness, a Keycloak sign-in as alice and authenticated API
 calls. `charts/abada/ci/kind-c2.sh` then checks the migration Job and that the
 engine waited for it, that only `/tmp` is writable, that a deleted engine pod
 drains and releases its leases, and that `helm upgrade` runs a new migration
-Job and rolls the engine. The pod-kill and rolling-upgrade scenarios with work
-in flight belong to the C3 gate.
+Job and rolls the engine. `charts/abada/ci/kind-c3.sh` is the release gate: the
+end-to-end test of the Compose stack through the ingress, then an engine pod
+and a worker pod deleted with 50 agent tasks in flight, then an upgrade that
+replaces every pod while work keeps arriving. It fails on a second model call,
+a transition recorded twice or a failed command, and uploads its evidence as
+the `kubernetes-gate-*` artifact. Limits are listed in
+[m7-task-specs.md](../development/m7-task-specs.md#c3--kubernetes-gate-in-ci).
+
+To run it on your own kind cluster, after the install of `values-dev.yaml`:
+
+```bash
+charts/abada/ci/kind-c3.sh      # needs kubectl, helm, jq, curl and Python 3
+```
 
 ## Publication
 

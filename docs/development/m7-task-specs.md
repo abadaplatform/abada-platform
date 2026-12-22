@@ -156,6 +156,36 @@ unchanged.
 end-to-end test fails on Kubernetes, or when a scenario produces a duplicate
 transition, and passes on the 1.3.0 candidate.
 
+**As built (2026-12-22).** The `Helm chart` workflow is the gate: on a pull
+request or a push it builds the engine, Studio and worker images from the
+commit; on a `v*` tag `docker-publish-ghcr.yml` runs it on the published
+images, and the chart, the release bundle and `/latest` wait for it.
+`charts/abada/ci/kind-c3.sh` runs, after the C1 and C2 checks:
+
+1. the release end-to-end test, `scripts/test/smoke-dev-platform.sh`, the same
+   script as for Compose, with `ABADA_SMOKE_TARGET=kubernetes`;
+2. 50 agent tasks in flight on three engine and three worker replicas, then an
+   engine pod deleted, and again with the busiest worker pod;
+3. a chart upgrade that replaces every engine, worker and Studio pod while
+   agent tasks and human commands keep arriving.
+
+A scenario fails on a second model call, a second lease of the same task, a
+transition or outbox event recorded twice, an incident, an unfinished
+instance, or any failed command: its client never retries
+(`charts/abada/ci/gate/scenarios.py`).
+
+Limits, to keep in the claims:
+
+- 1.3.0 is the first chart release, so there is no previous chart to upgrade
+  from: the upgrade goes from the candidate chart to the same chart under a new
+  version, and crosses no schema version. From the next release, the gate must
+  install the previous published chart first.
+- Pods are deleted gracefully, as Kubernetes does on a drain or a rollout. A
+  worker killed without its grace period (node loss, out of memory) can cause
+  a second model call once its lease expires, as `runtime-semantics.md` says:
+  external work is at-least-once. State transitions stay single.
+- One kind node, with PostgreSQL in the cluster; the reference cluster is C8.
+
 ---
 
 ## C4 — Cloud object stores
