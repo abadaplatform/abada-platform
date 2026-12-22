@@ -487,7 +487,7 @@ topic `abada:agent`. Its optional `agentWork` payload follows the versioned
 | `output_schema` | map | no | requires a JSON-object response |
 | `tools` | list | no | `<server>/<tool>` or `{ ref, policy }` from the project's tool servers (§3.2.1); resolved and frozen at deployment |
 | `confidence_threshold` | number | no | 0–100 |
-| `temperature` | number | no | 0–2 |
+| `temperature` | number | no | 0–2; not sent to models that refuse it (Claude 4.7 and later, GPT-5, OpenAI o-series) |
 | `max_tokens` | integer | no | positive provider response bound |
 | `timeout_ms` | integer | no | 1–3,600,000 |
 | `max_attempts` | integer | no | 1–20 durable attempts |

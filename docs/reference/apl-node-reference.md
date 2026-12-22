@@ -203,8 +203,8 @@ typed node plus a versioned worker profile (`abada.agent/v1`).
 | `budget_usd` | number | no | Engine-computed cost the whole task may reach across its attempts. A model without a price (Settings → Model Prices) cannot run under a budget. Hitting any limit takes `on_error` with code `AGENT_BUDGET_EXHAUSTED`. |
 | `evidence` | `{ payloads, retention_days }` | no | What the step journal keeps of this agent's prompts, tool arguments and results: `none`, `redacted` or `full`, for `retention_days`. Can only be stricter than the project's evidence policy. |
 | `confidence_threshold` | number | no | 0–100. Below this confidence the output is treated as a low-confidence result. |
-| `temperature` | number | no | 0–2. Higher = more creative, lower = more deterministic. Default 0.2. |
-| `max_tokens` | integer | no | Cap on the model response size. Default 2048. |
+| `temperature` | number | no | 0–2. Higher = more creative, lower = more deterministic. Default 0.2. Not sent to models that refuse it (Claude 4.7 and later, GPT-5, OpenAI o-series). |
+| `max_tokens` | integer | no | Cap on the model response size, reasoning included for models that reason first. Default 2048. |
 | `timeout_ms` | integer | no | Worker call timeout. Default 60 000. |
 | `max_attempts` | integer | no | Durable retries before the job fails. Default 3. A rate-limited attempt that never ran does not count. |
 | `retry_backoff_ms` | integer | no | Pause between retries. Default 2 000. |

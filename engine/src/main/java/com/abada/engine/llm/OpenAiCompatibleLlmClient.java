@@ -9,6 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -61,24 +62,19 @@ public class OpenAiCompatibleLlmClient {
             throw new IllegalStateException("LLM base URL is not configured");
         }
         String upstreamModel = provider.type().upstreamModel(model);
-        Map<String, Object> payload = Map.of(
-                "model", upstreamModel,
-                "temperature", 0.2,
-                "messages", List.of(
-                        Map.of("role", "system", "content", systemPrompt),
-                        Map.of("role", "user", "content", userPrompt)));
-        HttpRequest.Builder request = HttpRequest.newBuilder(
-                        URI.create(stripTrailingSlash(provider.baseUrl()) + "/chat/completions"))
-                .timeout(timeout)
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + provider.apiKey());
-        if (provider.type() == AiProviderType.OPENROUTER && properties.isOpenRouterEnabled()) {
-            request.header("HTTP-Referer", properties.getOpenRouterReferer());
-            request.header("X-Title", properties.getOpenRouterTitle());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("model", upstreamModel);
+        payload.put("messages", List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt)));
+        if (ModelParameters.acceptsTemperature(upstreamModel)) payload.put("temperature", 0.2);
+        HttpResponse<String> response = post(provider, payload, timeout);
+        // A model newer than the rule, or one behind a custom name: a refused request ran nothing, so ask again.
+        if (response.statusCode() == 400 && payload.containsKey("temperature")
+                && ModelParameters.refusesTemperature(extractErrorDetail(response.body()))) {
+            payload.remove("temperature");
+            response = post(provider, payload, timeout);
         }
-        HttpResponse<String> response = httpClient.send(request.POST(HttpRequest.BodyPublishers.ofString(
-                        objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() / 100 != 2) {
             String detail = extractErrorDetail(response.body());
             int status = response.statusCode();
@@ -100,6 +96,22 @@ public class OpenAiCompatibleLlmClient {
         return new Completion(extractDocument(content.asText()),
                 usage.path("prompt_tokens").isNumber() ? usage.path("prompt_tokens").asInt() : null,
                 usage.path("completion_tokens").isNumber() ? usage.path("completion_tokens").asInt() : null);
+    }
+
+    private HttpResponse<String> post(ResolvedAiProvider provider, Map<String, Object> payload, Duration timeout)
+            throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                        URI.create(stripTrailingSlash(provider.baseUrl()) + "/chat/completions"))
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + provider.apiKey());
+        if (provider.type() == AiProviderType.OPENROUTER && properties.isOpenRouterEnabled()) {
+            request.header("HTTP-Referer", properties.getOpenRouterReferer());
+            request.header("X-Title", properties.getOpenRouterTitle());
+        }
+        return httpClient.send(request.POST(HttpRequest.BodyPublishers.ofString(
+                        objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
     private String extractErrorDetail(String responseBody) {
