@@ -6,6 +6,8 @@ import com.abada.engine.audit.AdminAuditActions;
 import com.abada.engine.audit.AdminAuditDetails;
 import com.abada.engine.audit.AdminAuditRecorder;
 import com.abada.engine.bpmn.compatibility.BpmnValidationException;
+import com.abada.engine.entity.EntityTypeDocument;
+import com.abada.engine.entity.EntityTypeService;
 import com.abada.engine.persistence.entity.ProjectEntity;
 import com.abada.engine.persistence.entity.ProjectFolderEntity;
 import com.abada.engine.persistence.entity.ProjectMemberEntity.Role;
@@ -155,6 +157,9 @@ public class ProjectArchiveService {
         Set<String> touchedDocuments = new java.util.HashSet<>();
         Set<String> touchedResources = new java.util.HashSet<>();
         Map<String, String> pathByKey = new HashMap<>();
+        SortedMap<String, String> entityTypeKeys = entityTypeKeys(files, manifest, snapshot);
+        // Entity Types that move run first, so the path they leave is free for the writes after them.
+        List<Consumer<Map<String, String>>> moves = new ArrayList<>();
         for (Map.Entry<String, byte[]> file : files.entrySet()) {
             String path = file.getKey();
             if (isDocument(path, manifest)) {
@@ -168,6 +173,11 @@ public class ProjectArchiveService {
                 }
                 touchedDocuments.add(key);
                 planDocument(projectId, path, key, source, manifest, snapshot, entries, writes);
+            } else if (entityTypeKeys.containsKey(path)) {
+                touchedResources.add(path);
+                String studioPath = planEntityType(projectId, path, file.getValue(), entityTypeKeys, manifest,
+                        snapshot, entries, moves, writes);
+                if (studioPath != null) touchedResources.add(studioPath);
             } else {
                 touchedResources.add(path);
                 planResource(projectId, path, file.getValue(), manifest, snapshot, entries, writes);
@@ -199,6 +209,7 @@ public class ProjectArchiveService {
 
         Map<String, String> folderIds = new HashMap<>(snapshot.folderIds);
         for (String path : wantedFolders) ensureFolder(projectId, path, folderIds);
+        moves.forEach(move -> move.accept(folderIds));
         writes.forEach(write -> write.accept(folderIds));
 
         long changed = entries.stream().filter(entry -> entry.action() == Action.CREATE
@@ -302,6 +313,104 @@ public class ProjectArchiveService {
     }
 
     /**
+     * The Entity Type files of the folder, path to type key. Each one is
+     * checked as a save would check it, so an invalid type or a key used twice
+     * refuses the import (and the dry run) with the path, before any write.
+     */
+    private static SortedMap<String, String> entityTypeKeys(Map<String, byte[]> files, Manifest manifest,
+            Snapshot snapshot) {
+        SortedMap<String, String> keys = new TreeMap<>();
+        Map<String, String> pathByKey = new HashMap<>();
+        files.forEach((path, content) -> {
+            if (isDocument(path, manifest) || !isEntityType(path, manifest, snapshot)) return;
+            String key;
+            try {
+                key = EntityTypeDocument.parse(content).key();
+            } catch (EntityTypeDocument.InvalidEntityTypeException exception) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_REQUEST,
+                        "Entity Type is not valid: " + path + ": " + exception.getMessage(),
+                        Map.of("path", path, "issues", EntityTypeService.details(exception)));
+            }
+            String previous = pathByKey.put(key, path);
+            if (previous != null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_REQUEST,
+                        "Two files declare entity type key '" + key + "': " + previous + " and " + path,
+                        Map.of("paths", List.of(previous, path), "typeKey", key));
+            }
+            keys.put(path, key);
+        });
+        return keys;
+    }
+
+    /** What Studio holds at the path decides first, then the manifest, then the file name. */
+    private static boolean isEntityType(String path, Manifest manifest, Snapshot snapshot) {
+        ManifestResource declared = manifest.resources.get(path);
+        ProjectResourceEntity.Kind declaredKind = declared == null ? null : declared.kind;
+        ProjectResourceEntity existing = snapshot.resources.get(path);
+        if (existing != null) {
+            return existing.getKind() == ProjectResourceEntity.Kind.ENTITY_TYPE
+                    && (declaredKind == null || declaredKind == ProjectResourceEntity.Kind.ENTITY_TYPE);
+        }
+        return (declaredKind != null ? declaredKind : inferKind(path)) == ProjectResourceEntity.Kind.ENTITY_TYPE;
+    }
+
+    /**
+     * Plans one Entity Type. Like a process, it is matched by its key, so a
+     * file moved or renamed in the folder moves the type in Studio instead of
+     * clashing with it; a file whose key is new to the project falls back to
+     * the type at the same path (the key was edited).
+     *
+     * @return the path of the matched type in Studio, or null for a new one
+     */
+    private String planEntityType(String projectId, String path, byte[] content, Map<String, String> keys,
+            Manifest manifest, Snapshot snapshot, List<Entry> entries, List<Consumer<Map<String, String>>> moves,
+            List<Consumer<Map<String, String>>> writes) {
+        String studioPath = snapshot.entityTypePathByKey.get(keys.get(path));
+        if (studioPath == null && snapshot.resources.containsKey(path)
+                && !keys.containsValue(snapshot.entityTypeKeyByPath.get(path))) {
+            studioPath = path;
+        }
+        String type = ProjectResourceEntity.Kind.ENTITY_TYPE.name();
+        String folderPath = parentOf(path);
+        String name = nameOf(path);
+        ManifestResource declared = studioPath == null ? null : manifest.resources.get(studioPath);
+        if (declared == null) declared = manifest.resources.get(path);
+        String declaredContentType = declared == null ? null : declared.contentType;
+        if (studioPath == null) {
+            String contentType = declaredContentType != null ? declaredContentType : inferContentType(path);
+            entries.add(new Entry(path, type, Action.CREATE, null));
+            writes.add(folderIds -> treeService.createResource(projectId,
+                    folderPath == null ? null : folderIds.get(folderPath), name, contentType,
+                    ProjectResourceEntity.Kind.ENTITY_TYPE, content));
+            return null;
+        }
+        ProjectResourceEntity existing = snapshot.resources.get(studioPath);
+        String contentType = declaredContentType != null ? declaredContentType : existing.getContentType();
+        String local = resourceFingerprint(path, existing.getKind(), contentType, content);
+        String studio = resourceFingerprint(studioPath, existing.getKind(), existing.getContentType(),
+                existing.getContent());
+        String base = declared == null ? null : declared.fingerprint;
+        Action action = decide(local, studio, base);
+        entries.add(new Entry(path, type, action, reason(action, base)));
+        if (action != Action.UPDATE) return studioPath;
+        String resourceId = existing.getId();
+        (path.equals(studioPath) ? writes : moves).add(folderIds -> {
+            ProjectResourceEntity resource = treeService.requireResource(projectId, resourceId);
+            String folderId = folderPath == null ? null : folderIds.get(folderPath);
+            if (!Objects.equals(folderId, resource.getFolderId())) {
+                treeService.moveResource(projectId, resourceId, resource.getEntityVersion(), folderId);
+                resource = treeService.requireResource(projectId, resourceId);
+            }
+            if (!name.equals(resource.getName())) {
+                treeService.renameResource(projectId, resourceId, resource.getEntityVersion(), name);
+                resource = treeService.requireResource(projectId, resourceId);
+            }
+            treeService.replaceResource(projectId, resourceId, resource.getEntityVersion(), contentType, content);
+        });
+        return studioPath;
+    }
+
+    /**
      * Three-way decision against the fingerprint the export recorded: the same
      * on both sides is unchanged; changed only in Studio keeps Studio's copy;
      * changed only in the folder is applied; changed on both sides, or an
@@ -346,6 +455,8 @@ public class ProjectArchiveService {
         final Map<String, ProjectProcessDocumentEntity> documentsByKey = new HashMap<>();
         final Map<String, String> documentPaths = new HashMap<>();
         final SortedMap<String, ProjectResourceEntity> resources = new TreeMap<>();
+        final Map<String, String> entityTypePathByKey = new HashMap<>();
+        final Map<String, String> entityTypeKeyByPath = new HashMap<>();
         final SortedSet<String> userFolders = new TreeSet<>();
 
         String pathOf(ProjectProcessDocumentEntity document) {
@@ -365,7 +476,16 @@ public class ProjectArchiveService {
             if (!folder.isSystemFolder()) snapshot.userFolders.add(path);
         }
         for (ProjectResourceEntity resource : resources.findByProjectIdOrderByNameAsc(projectId)) {
-            snapshot.resources.put(join(folderOf(snapshot, resource.getFolderId()), resource.getName()), resource);
+            String path = join(folderOf(snapshot, resource.getFolderId()), resource.getName());
+            snapshot.resources.put(path, resource);
+            if (resource.getKind() != ProjectResourceEntity.Kind.ENTITY_TYPE) continue;
+            try {
+                String key = EntityTypeDocument.parse(resource.getContent()).key();
+                snapshot.entityTypePathByKey.put(key, path);
+                snapshot.entityTypeKeyByPath.put(path, key);
+            } catch (EntityTypeDocument.InvalidEntityTypeException unreadable) {
+                // Saved before a rule tightened: it holds no key and is matched by path only.
+            }
         }
         Set<String> taken = new java.util.HashSet<>(snapshot.resources.keySet());
         for (ProjectProcessDocumentEntity document : documents.findByProjectIdOrderByProcessKeyAsc(projectId)) {
@@ -595,6 +715,10 @@ public class ProjectArchiveService {
     private static ProjectResourceEntity.Kind inferKind(String path) {
         if (path.startsWith(FORMS_ROOT + "/") && path.toLowerCase(Locale.ROOT).endsWith(".json")) {
             return ProjectResourceEntity.Kind.FORM;
+        }
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".entity.yaml") || lower.endsWith(".entity.yml")) {
+            return ProjectResourceEntity.Kind.ENTITY_TYPE;
         }
         return ProjectResourceEntity.Kind.RESOURCE;
     }

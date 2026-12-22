@@ -124,7 +124,9 @@ API v1, additive: `GET /v1/entities?type=&key=`,
 `apl/entity-type-v1.schema.json` and the rules it cannot express, checked on
 every save; key unique per project; `POST /v1/apl/validate` validates a source
 with `kind: EntityType`. Reference: [`entity-types.md`](../reference/entity-types.md).
-Still open in B1: the graphical editor below and the G1 export and import.
+Export and import through Git sync G1 keep the kind, the key and the bytes
+([`project-folder.md`](../reference/project-folder.md)). Still open in B1: the
+graphical editor below.
 
 ## B2 — Create and seal, engine side (done)
 

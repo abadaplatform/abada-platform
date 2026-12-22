@@ -34,6 +34,10 @@ my-project/
 - **Other resources** are written byte for byte; their kind and content type
   are in the manifest. A tool server's `credential` is only a name; the secret
   stays in `tool_credentials` and is never exported.
+- **Entity Types** (Business Entities, kind `ENTITY_TYPE`) are written byte for
+  byte as `*.entity.yaml` files, normally under `resources/`. Only the type is
+  exported: sealed entities, their versions and the signing keys are runtime
+  data and are never written.
 - **Archived documents** are written only with `includeArchived=true` and
   marked `archived: true` in the manifest.
 - Empty user folders are listed in the manifest, because Git does not keep
@@ -76,11 +80,14 @@ fingerprint line.
 Import reads a folder, plans every file, and then either writes everything in
 one transaction or nothing.
 
-- **Identity.** A document is matched by its APL `metadata.key`, a resource by
-  its path. A new key or path is created; folders are created as needed inside
+- **Identity.** A document and an Entity Type are matched by their
+  `metadata.key`, any other resource by its path. A type moved or renamed in
+  the folder therefore moves in Studio; a type whose key was edited in place
+  updates the type at that path. A new key or path is created; folders are created as needed inside
   the six system folders.
-- **Validation.** Every APL file is validated as a save would validate it
-  before anything is written; an invalid file refuses the import with its path.
+- **Validation.** Every APL file and Entity Type is validated as a save would
+  validate it before anything is written, on a dry run too; an invalid file
+  refuses the import with its path.
   Two files with the same key are refused.
 - **Never overwrite Studio.** For an entry that exists in Studio, import
   compares three fingerprints: the folder's copy, Studio's copy and the base
@@ -107,7 +114,8 @@ one transaction or nothing.
   reports `KEEP_STUDIO` or conflicts.
 
 A folder made by hand (for example in an editor) needs no manifest: kinds are
-inferred (`forms/*.json` is a FORM, other files are generic resources), and
+inferred (`forms/*.json` is a FORM, `*.entity.yaml` an ENTITY_TYPE, other files
+are generic resources), and
 `*.apl.yaml` files are process documents. Without a manifest, an entry that
 already exists in Studio with other content is a conflict.
 

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.abada.engine.AbadaEngineApplication;
 import com.abada.engine.api.ApiException;
 import com.abada.engine.dto.ProjectTreeNodeDTO;
+import com.abada.engine.entity.EntityTypeService;
 import com.abada.engine.persistence.entity.PrincipalEntity;
 import com.abada.engine.persistence.entity.ProjectMemberEntity.Role;
 import com.abada.engine.persistence.entity.ProjectProcessDocumentEntity;
@@ -47,6 +48,10 @@ class ProjectArchiveIntegrationTest {
     private static final String FORM_V1 = "{\"title\":\"Approve\",\"fields\":[]}\n";
     private static final String FORM_V2 = "{\"title\":\"Approve the loan\",\"fields\":[]}\n";
 
+    private static final String KYC_PATH = "resources/customer_kyc.entity.yaml";
+    private static final String KYC = resource("entity/customer_kyc.entity.yaml");
+
+    @Autowired EntityTypeService entityTypes;
     @Autowired ProjectService projects;
     @Autowired ProjectDocumentService documents;
     @Autowired ProjectTreeService trees;
@@ -285,6 +290,113 @@ class ProjectArchiveIntegrationTest {
     }
 
     @Test
+    void anEntityTypeRoundTripsUnchangedAndKeepsItsKind() {
+        String project = seededProject("entity");
+        entityType(project, "customer_kyc.entity.yaml", KYC);
+        ExportedProject first = archives.export(project, false);
+        assertThat(text(first, KYC_PATH)).isEqualTo(KYC);
+        assertThat(text(first, "abada.project.yaml"))
+                .contains("  \"" + KYC_PATH + "\":\n    kind: \"ENTITY_TYPE\"\n");
+
+        String target = projects.create("entity-copy", "Loans", "Lending processes").getId();
+        archives.importFiles(target, first.files(), first.folders(), false);
+        assertThat(entityTypes.types(target)).containsOnlyKeys("customer_kyc");
+        assertSameFiles(archives.export(target, false), first);
+
+        Map<String, byte[]> edited = new TreeMap<>(first.files());
+        edited.put(KYC_PATH, bytes(KYC.replace("Customer KYC file", "Customer file")));
+        assertThat(action(archives.importFiles(target, edited, first.folders(), false), KYC_PATH))
+                .isEqualTo(Action.UPDATE);
+        assertThat(entityTypes.types(target).get("customer_kyc").document().name()).isEqualTo("Customer file");
+    }
+
+    @Test
+    void anEntityTypeInAHandMadeFolderIsRecognisedByItsFileName() {
+        String project = projects.create("entity-hand", "Hand", "").getId();
+        ImportResult result = archives.importFiles(project, Map.of(KYC_PATH, bytes(KYC)), Set.of(), false);
+        assertThat(result.entries()).containsExactly(new Entry(KYC_PATH, "ENTITY_TYPE", Action.CREATE, null));
+        assertThat(entityTypes.types(project)).containsOnlyKeys("customer_kyc");
+    }
+
+    @Test
+    void anInvalidOrDuplicatedEntityTypeIsRefusedWithItsPathOnTheDryRunToo() {
+        String project = projects.create("entity-invalid", "Invalid", "").getId();
+        for (boolean dryRun : List.of(true, false)) {
+            Map<String, byte[]> files = new TreeMap<>();
+            files.put("forms/approve.json", bytes(FORM_V1));
+            files.put(KYC_PATH, bytes("version: abada.io/v1\nkind: EntityType\n"));
+            assertThatThrownBy(() -> archives.importFiles(project, files, Set.of(), dryRun))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                        assertThat(error.details()).containsEntry("path", KYC_PATH).containsKey("issues");
+                    });
+            files.put(KYC_PATH, bytes(KYC));
+            files.put("resources/copy.entity.yaml", bytes(KYC));
+            assertThatThrownBy(() -> archives.importFiles(project, files, Set.of(), dryRun))
+                    .isInstanceOf(ApiException.class).hasMessageContaining("resources/copy.entity.yaml")
+                    .hasMessageContaining(KYC_PATH);
+        }
+        assertThat(trees.lookupForm(project, "approve")).isEmpty();
+        assertThat(entityTypes.types(project)).isEmpty();
+    }
+
+    @Test
+    void anEntityTypeMovedInTheFolderMovesInStudioAndItsOldPathCanBeReused() {
+        String project = seededProject("entity-move");
+        String id = entityType(project, "customer_kyc.entity.yaml", KYC);
+        ExportedProject exported = archives.export(project, false);
+        Map<String, byte[]> edited = new TreeMap<>(exported.files());
+        String other = KYC.replace("key: customer_kyc", "key: supplier_kyc");
+        edited.put(KYC_PATH, bytes(other));
+        edited.put("resources/zz/kyc.entity.yaml", bytes(KYC));
+
+        ImportResult result = archives.importFiles(project, edited, exported.folders(), false);
+        assertThat(action(result, "resources/zz/kyc.entity.yaml")).isEqualTo(Action.UPDATE);
+        assertThat(action(result, KYC_PATH)).isEqualTo(Action.CREATE);
+        assertThat(result.notInImport()).doesNotContain(KYC_PATH);
+        assertThat(entityTypes.types(project)).containsOnlyKeys("customer_kyc", "supplier_kyc");
+        assertThat(entityTypes.types(project).get("customer_kyc").resource().getId()).isEqualTo(id);
+        ExportedProject after = archives.export(project, false);
+        assertThat(text(after, "resources/zz/kyc.entity.yaml")).isEqualTo(KYC);
+        assertThat(text(after, KYC_PATH)).isEqualTo(other);
+    }
+
+    @Test
+    void anEntityTypeKeyEditedInTheFolderUpdatesTheSameResource() {
+        String project = seededProject("entity-key");
+        String id = entityType(project, "customer_kyc.entity.yaml", KYC);
+        ExportedProject exported = archives.export(project, false);
+        Map<String, byte[]> edited = new TreeMap<>(exported.files());
+        edited.put(KYC_PATH, bytes(KYC.replace("key: customer_kyc", "key: client_kyc")));
+        assertThat(action(archives.importFiles(project, edited, exported.folders(), false), KYC_PATH))
+                .isEqualTo(Action.UPDATE);
+        assertThat(entityTypes.types(project)).containsOnlyKeys("client_kyc");
+        assertThat(entityTypes.types(project).get("client_kyc").resource().getId()).isEqualTo(id);
+    }
+
+    @Test
+    void anEntityTypeEditedOrMovedInStudioIsNeverOverwritten() {
+        String project = seededProject("entity-studio");
+        String id = entityType(project, "customer_kyc.entity.yaml", KYC);
+        ExportedProject exported = archives.export(project, false);
+        var resource = trees.requireResource(project, id);
+        trees.renameResource(project, id, resource.getEntityVersion(), "renamed.entity.yaml");
+
+        ImportResult kept = archives.importFiles(project, exported.files(), exported.folders(), false);
+        assertThat(action(kept, KYC_PATH)).isEqualTo(Action.KEEP_STUDIO);
+        assertThat(trees.requireResource(project, id).getName()).isEqualTo("renamed.entity.yaml");
+
+        Map<String, byte[]> edited = new TreeMap<>(exported.files());
+        edited.put(KYC_PATH, bytes(KYC.replace("Customer KYC file", "Edited in Git")));
+        assertThatThrownBy(() -> archives.importFiles(project, edited, exported.folders(), false))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(error.details().get("conflicts").toString()).contains(KYC_PATH);
+                });
+        assertThat(entityTypes.types(project)).containsOnlyKeys("customer_kyc");
+    }
+
+    @Test
     void viewersCanExportButNotImport() {
         String project = seededProject("roles");
         PrincipalEntity viewer = principal("viewer", "viewer-subject");
@@ -343,6 +455,19 @@ class ProjectArchiveIntegrationTest {
         trees.createResource(project, find(tree, "media").id(), "logo.bin", "application/octet-stream",
                 ProjectResourceEntity.Kind.RESOURCE, new byte[] { 0, 1, 2, (byte) 0xff });
         return project;
+    }
+
+    private String entityType(String project, String name, String content) {
+        return trees.createResource(project, find(trees.tree(project), "resources").id(), name, "application/yaml",
+                ProjectResourceEntity.Kind.ENTITY_TYPE, bytes(content)).getId();
+    }
+
+    private static String resource(String name) {
+        try (var stream = ProjectArchiveIntegrationTest.class.getClassLoader().getResourceAsStream(name)) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (java.io.IOException exception) {
+            throw new java.io.UncheckedIOException(exception);
+        }
     }
 
     private static Action action(ImportResult result, String path) {
