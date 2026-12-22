@@ -15,6 +15,8 @@ permissions:
 jobs:
   images:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tags.outputs.version }}
     env:
       PUBLISH: ${{ github.ref != 'refs/heads/dev' }}
     strategy:
@@ -56,6 +58,7 @@ jobs:
             tags="$tags,$repository:${GITHUB_REF_NAME//\//-}"
           fi
           echo "value=$tags" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Build image locally (dev, not tagged or pushed)
         if: env.PUBLISH != 'true'
         uses: docker/build-push-action@v6
@@ -82,11 +85,22 @@ jobs:
         shell: bash
         run: ./scripts/test/verify-image-platforms.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.image }}:sha-$GITHUB_SHA"
 
+  kubernetes-gate:
+    # M7 C3: the published candidate images on kind. A release needs this gate
+    # and the Compose one, so nothing below runs when it fails.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: images
+    uses: ./.github/workflows/helm-chart.yml
+    permissions:
+      contents: read
+    with:
+      image_tag: ${{ needs.images.outputs.version }}
+
   helm-chart:
     # M7 C1: the Helm chart is published with each release as an OCI artifact
     # next to the images, ghcr.io/<owner>/charts/abada:<version>.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: images
+    needs: [images, kubernetes-gate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +128,7 @@ jobs:
 
   release-bundle:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: images
+    needs: [images, kubernetes-gate]
     uses: ./.github/workflows/publish-release-bundle.yml
     permissions:
       contents: write

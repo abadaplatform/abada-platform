@@ -1,0 +1,48 @@
+# The scripted model of the M1 exit demo, in the cluster: it counts every call,
+# so a duplicate model call is visible. kind-c3.sh creates the ConfigMap from
+# scripts/test/m1-exit-demo/mock_llm.py.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-llm
+spec:
+  selector:
+    app: mock-llm
+  ports:
+    - port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-llm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mock-llm
+  template:
+    metadata:
+      labels:
+        app: mock-llm
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: mock-llm
+          image: python:3.12-alpine
+          command: ["python", "-u", "/app/mock_llm.py"]
+          env:
+            - name: MOCK_LLM_SLOW_SECONDS
+              value: "25"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8000
+          volumeMounts:
+            - name: app
+              mountPath: /app
+      volumes:
+        - name: app
+          configMap:
+            name: mock-llm

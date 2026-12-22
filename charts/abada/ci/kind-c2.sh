@@ -6,7 +6,7 @@
 #   - a deleted engine pod drains: it logs the shutdown drain and the lease
 #     release, and its replacement becomes ready;
 #   - helm upgrade runs a new migration Job and the engine rolls out again.
-# Full pod-kill with work in flight and rolling-upgrade scenarios are C3.
+# Pod kills and a rolling upgrade with work in flight are in kind-c3.sh.
 set -euo pipefail
 
 ns="${ABADA_NAMESPACE:-abada}"

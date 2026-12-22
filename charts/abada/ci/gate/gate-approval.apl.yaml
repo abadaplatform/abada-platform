@@ -1,0 +1,17 @@
+# One human task: the commands a person sends while pods are replaced.
+version: abada.io/v1
+metadata:
+  name: K8s Gate Approval
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: review
+    - id: review
+      type: human-input
+      description: Approve the case
+      assignees: [abada-task-user]
+      next: done
+    - id: done
+      type: end
