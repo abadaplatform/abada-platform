@@ -9,8 +9,8 @@ Last reviewed: 2026-12-22. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped e
 (1.1.0 on 2026-10-14); M5 shipped as 1.2.0 (tagged 2026-11-12, published
 2026-11-22). The public launch is no longer on 1.2.0: it waits for **1.3.0, the
 launch release** (Git sync, Business Entities, Kubernetes; see below), planned
-for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, G4, B5,
-U1–U4 and M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
+for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, G4, B5 and
+M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
 
 ## 1.3.0 — the launch release
 
@@ -24,8 +24,7 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects | G4 two-way sync and the VS Code extension |
 | Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
-| Model upgrade gate | U0 requests adapted to recent models | U1 manual proposal and paired replay, U2 quality and thresholds, then U3 and U4 |
-| Other | — | N1 Office files, SDK track L1–L7, a Studio `/agents` list |
+| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
@@ -299,21 +298,11 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [ ] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check
 - [ ] B5 Compliance: per-entity keys and crypto-shredding for personal data, retention and legal hold, evidence export and offline verifier
 
-## Track — Model upgrade gate (U0 in 1.3.0, the rest after the launch)
+## Track — Model compatibility (1.3.0)
 
-Added and decided on 2026-12-22. Before a team moves an agent to a new model,
-Abada should show, on that team's own past cases, what changes in quality,
-tokens, cost and speed. The base exists: every model call is journaled (E11)
-and a proposal can be replayed on real cases before approval (E15). Missing
-today: a way to propose a model change by hand, a replay of the current model
-under the same conditions as the candidate, and quality, token and latency
-measures. As everywhere else, nothing is switched without a person's approval.
+Added on 2026-12-22.
 
-- [ ] U0 (1.3.0) Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sends today
-- [ ] U1 (first release after the launch) Manual proposal "try another model" on an agent node; each case replayed on the current model and on the candidate under the same conditions; tokens, cost and duration measured; the estimate uses the candidate's price
-- [ ] U2 (same release as U1) Quality per field and against the recorded human verdict; thresholds in the approval policy; comparison table in Studio with diverging cases side by side
-- [ ] U3 (later) Tool calls replayed from the journal, and file inputs; until then an agent that uses tools is reported as inconclusive, never as validated
-- [ ] U4 (later) Notice when the provider offers a newer model than the one a node uses
+- [ ] U0 Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sends today
 
 ## Parallel track — design partners
 
