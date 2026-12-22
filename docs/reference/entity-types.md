@@ -129,5 +129,6 @@ already used by another Entity Type of the project is an error;
 - A change process the type lists but the project has not deployed is a
   deployment warning (`ABADA-APL-ENTITY-003`), not an error, until change
   processes can run in `change` mode (B4).
-- The graphical Entity Type editor in Studio and the export and import of
-  Entity Types through Git sync G1 are the rest of B1.
+- The graphical Entity Type editor in Studio is the rest of B1. Types are
+  exported and imported with the project folder
+  ([`project-folder.md`](project-folder.md)).
