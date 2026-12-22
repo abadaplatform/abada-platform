@@ -1,0 +1,153 @@
+package io.abada.agent;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import io.abada.worker.AgentWorkDescriptor;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The parameters each provider and model is sent, checked on the request body a stand-in provider receives. */
+class ModelParametersTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String ANSWER = "{\"choices\":[{\"message\":{\"content\":\"{\\\"ok\\\":true}\"}}]}";
+
+    private final List<JsonNode> requests = new ArrayList<>();
+    private HttpServer server;
+
+    @AfterEach
+    void stopServer() {
+        if (server != null) server.stop(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"claude-opus-4-7", "anthropic/claude-opus-4.7", "claude-sonnet-5", "claude-sonnet-5-6",
+            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "o3", "o4-mini"})
+    void recentModelsGetNoTemperature(String model) {
+        assertFalse(ModelParameters.acceptsTemperature(model));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
+            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-oss-120b",
+            "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
+    void otherModelsKeepIt(String model) {
+        assertTrue(ModelParameters.acceptsTemperature(model));
+    }
+
+    @Test
+    void recentClaudeGetsNeitherTemperatureNorResponseFormat() throws Exception {
+        gateway("anthropic", 200, ANSWER).execute(work("claude-sonnet-5"), Map.of());
+
+        JsonNode body = requests.getFirst();
+        assertFalse(body.has("temperature"));
+        assertFalse(body.has("response_format"));
+        assertEquals(700, body.path("max_tokens").asInt());
+    }
+
+    @Test
+    void openAiReasoningModelGetsMaxCompletionTokens() throws Exception {
+        gateway("openai", 200, ANSWER).execute(work("gpt-5-mini"), Map.of());
+
+        JsonNode body = requests.getFirst();
+        assertFalse(body.has("temperature"));
+        assertFalse(body.has("max_tokens"));
+        assertEquals(700, body.path("max_completion_tokens").asInt());
+        assertEquals("json_object", body.path("response_format").path("type").asText());
+    }
+
+    @Test
+    void otherProvidersAreSentWhatTheyWereBefore() throws Exception {
+        gateway("deepseek", 200, ANSWER).execute(work("deepseek-chat"), Map.of());
+
+        JsonNode body = requests.getFirst();
+        assertEquals(0.4, body.path("temperature").asDouble());
+        assertEquals(700, body.path("max_tokens").asInt());
+        assertEquals("json_object", body.path("response_format").path("type").asText());
+    }
+
+    @Test
+    void anUnknownModelIsAskedAgainWithoutEachParameterItRefuses() throws Exception {
+        AgentGateway.AgentResult result = gateway("openai-compatible",
+                400, error("Unsupported parameter: 'max_tokens' is not supported with this model."
+                        + " Use 'max_completion_tokens' instead."),
+                400, error("Unsupported value: 'temperature' does not support 0.4 with this model."),
+                200, ANSWER).execute(work("our-deployment"), Map.of());
+
+        assertEquals(Map.of("ok", true), result.value());
+        assertEquals(3, requests.size());
+        assertEquals(700, requests.get(1).path("max_completion_tokens").asInt());
+        assertTrue(requests.get(1).has("temperature"));
+        assertFalse(requests.get(2).has("temperature"));
+        assertFalse(requests.get(2).has("max_tokens"));
+    }
+
+    @Test
+    void anyOtherRefusalIsReportedAtOnce() throws Exception {
+        AgentGateway gateway = gateway("openai-compatible", 400, error("temperature: must be between 0 and 1"));
+
+        var failure = assertThrows(AgentGateway.AgentExecutionException.class,
+                () -> gateway.execute(work("our-deployment"), Map.of()));
+
+        assertTrue(failure.getMessage().contains("must be between 0 and 1"), failure.getMessage());
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    void anAnswerLostToTheOutputLimitSaysSo() throws Exception {
+        AgentGateway gateway = gateway("openai", 200,
+                "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"\"}}]}");
+
+        var failure = assertThrows(AgentGateway.AgentExecutionException.class,
+                () -> gateway.execute(work("gpt-5-mini"), Map.of()));
+
+        assertTrue(failure.getMessage().contains("max_tokens"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("700"), failure.getMessage());
+    }
+
+    private static WorkerConfig config() {
+        return new WorkerConfig(URI.create("http://engine.invalid"), "", null, "", "", null, "", null, "",
+                "gemini-3.6-flash", "w", Duration.ofSeconds(1), Duration.ofSeconds(30), 1, Set.of());
+    }
+
+    private static AgentWorkDescriptor work(String model) {
+        return new AgentWorkDescriptor("abada.agent/v1", model, "Answer.", Map.of(), "answer",
+                Map.of("type", "object"), List.of(), 0.0, 0.4, 700, 5_000L, 2, 100L);
+    }
+
+    private static String error(String message) throws Exception {
+        return JSON.writeValueAsString(Map.of("error", Map.of("message", message)));
+    }
+
+    /** A gateway to a provider that gives these answers in turn: status, body, status, body... */
+    private AgentGateway gateway(String type, Object... answers) throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            int index = requests.size() * 2;
+            requests.add(JSON.readTree(exchange.getRequestBody()));
+            byte[] response = ((String) answers[index + 1]).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders((Integer) answers[index], response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        URI baseUrl = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+        return new OpenAiCompatibleGateway(config(), new ProviderEndpoint(type, type, baseUrl,
+                "test-key", List.of("*"), null, true, ProviderEndpoint.Source.ENGINE));
+    }
+}

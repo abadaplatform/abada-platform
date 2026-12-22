@@ -188,24 +188,22 @@ public abstract class AbstractAgentGateway implements AgentGateway {
             body.put("tools", functions);
         } else if (work.outputSchema() != null && !work.outputSchema().isEmpty()) {
             Object format = config.structuredOutput().responseFormat(work.outputSchema());
-            if (format != null) body.put("response_format", format);
+            if (format != null && ModelParameters.acceptsResponseFormat(provider())) {
+                body.put("response_format", format);
+            }
         }
-        body.put("temperature", work.temperature() == null ? 0.2 : work.temperature());
-        body.put("max_tokens", work.maxTokens() == null ? 2048 : work.maxTokens());
+        if (ModelParameters.acceptsTemperature(model)) {
+            body.put("temperature", work.temperature() == null ? 0.2 : work.temperature());
+        }
+        int maxTokens = work.maxTokens() == null ? 2048 : work.maxTokens();
+        body.put(ModelParameters.tokenLimitField(provider(), model), maxTokens);
 
-        HttpRequest request = HttpRequest.newBuilder(targetUri)
-                .timeout(Duration.ofMillis(timeoutMs))
-                .header("Authorization", "Bearer " + apiKey)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
-                .build();
-
-        HttpResponse<String> response;
-        try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        } catch (Exception networkException) {
-            String host = targetUri.getHost() == null ? targetUri.toString() : targetUri.getHost();
-            throw new AgentUnreachableException(provider() + " API is unreachable at " + host + " (" + networkException.getMessage() + ")", networkException);
+        HttpResponse<String> response = post(targetUri, apiKey, timeoutMs, body);
+        // A model newer than the rules above, or one behind a custom name: a refused request ran nothing, so it is
+        // sent again without the parameter the provider names. Each pass removes one, so this ends.
+        while (response.statusCode() == 400
+                && ModelParameters.dropRefused(body, extractErrorDetail(response.body()))) {
+            response = post(targetUri, apiKey, timeoutMs, body);
         }
 
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -243,6 +241,11 @@ public abstract class AbstractAgentGateway implements AgentGateway {
                     extra.isObject() ? extra : null));
         }
         if ((content == null || content.isBlank()) && calls.isEmpty()) {
+            if ("length".equals(tree.path("choices").path(0).path("finish_reason").asText())) {
+                throw new AgentExecutionException(provider() + " model '" + model + "' used its whole output limit ("
+                        + maxTokens + " tokens) before answering; a model that reasons first counts that reasoning."
+                        + " Raise the node's max_tokens");
+            }
             throw new AgentExecutionException(provider() + " gateway returned no assistant content");
         }
         JsonNode usage = tree.path("usage");
@@ -250,6 +253,22 @@ public abstract class AbstractAgentGateway implements AgentGateway {
         Integer completionTokens = usage.path("completion_tokens").isNumber()
                 ? usage.path("completion_tokens").asInt() : null;
         return new ChatTurn(content, calls, promptTokens, completionTokens);
+    }
+
+    private HttpResponse<String> post(URI targetUri, String apiKey, long timeoutMs, Map<String, Object> body)
+            throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(targetUri)
+                .timeout(Duration.ofMillis(timeoutMs))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
+                .build();
+        try {
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (Exception networkException) {
+            String host = targetUri.getHost() == null ? targetUri.toString() : targetUri.getHost();
+            throw new AgentUnreachableException(provider() + " API is unreachable at " + host + " (" + networkException.getMessage() + ")", networkException);
+        }
     }
 
     /** A 400 that says the model cannot take images or documents (a model without vision). */
