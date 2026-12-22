@@ -118,6 +118,96 @@ class AgentWorkerRunnerTest {
     }
 
     @Test
+    void aHeartbeatLostInTransitDoesNotLoseTheLock() throws Exception {
+        FakeEngine engine = new FakeEngine(1, false);
+        engine.heartbeatNetworkErrors.set(2);
+        AtomicInteger modelCalls = new AtomicInteger();
+        var runner = new AgentWorkerMain.Runner(engine, work -> slowGateway(modelCalls), config(1));
+
+        assertEquals(1, runner.pollOnce());
+        assertTrue(runner.awaitIdle(Duration.ofSeconds(10)));
+        runner.close();
+
+        assertEquals(List.of("task-0"), engine.completed, "the lock was still ours");
+        assertEquals(0, runner.abandoned.get());
+        assertEquals(1, modelCalls.get());
+    }
+
+    @Test
+    void anUnreachableEngineLosesTheLockOnceItsLeaseHasRunOut() throws Exception {
+        FakeEngine engine = new FakeEngine(1, false);
+        engine.heartbeatNetworkErrors.set(Integer.MAX_VALUE);
+        var runner = new AgentWorkerMain.Runner(engine, work -> slowGateway(new AtomicInteger()), config(1));
+
+        assertEquals(1, runner.pollOnce());
+        assertTrue(runner.awaitIdle(Duration.ofSeconds(10)));
+        runner.close();
+
+        assertTrue(engine.completed.isEmpty());
+        assertEquals(1, runner.abandoned.get());
+    }
+
+    @Test
+    void aReportLostInTransitIsSentAgainWithTheSameKeyAndNoSecondModelCall() throws Exception {
+        FakeEngine engine = new FakeEngine(1, false);
+        engine.completeNetworkErrors.set(2);
+        AtomicInteger modelCalls = new AtomicInteger();
+        var runner = new AgentWorkerMain.Runner(new RetryingEngine(engine, Duration.ofSeconds(5)),
+                work -> slowGateway(modelCalls), config(1));
+
+        assertEquals(1, runner.pollOnce());
+        assertTrue(runner.awaitIdle(Duration.ofSeconds(10)));
+        runner.close();
+
+        assertEquals(List.of("task-0"), engine.completed);
+        assertEquals(3, engine.completeAttempts.get());
+        assertEquals(1, Set.copyOf(engine.completeKeys).size(), "the engine can deduplicate the report");
+        assertTrue(engine.failed.isEmpty());
+        assertEquals(1, modelCalls.get());
+    }
+
+    @Test
+    void aRefusedReportIsNotRepeated() {
+        FakeEngine engine = new FakeEngine(1, false);
+        engine.completeConflicts.set(1);
+        LockedExternalTask task = engine.fetchAndLock(1).get(0);
+        var retrying = new RetryingEngine(engine, Duration.ofSeconds(5));
+
+        org.junit.jupiter.api.Assertions.assertThrows(WorkerProtocolException.class,
+                () -> retrying.complete(task, Map.of(), null, RequestOptions.defaults()));
+        assertEquals(1, engine.completeAttempts.get());
+    }
+
+    @Test
+    void shutdownFinishesTheTasksItHoldsAndFetchesNoMore() throws Exception {
+        FakeEngine engine = new FakeEngine(3, false);
+        AtomicInteger modelCalls = new AtomicInteger();
+        var runner = new AgentWorkerMain.Runner(engine, work -> slowGateway(modelCalls), config(2));
+
+        assertEquals(2, runner.pollOnce());
+        runner.close();
+
+        assertEquals(2, engine.completed.size());
+        assertEquals(2, modelCalls.get());
+        assertEquals(0, runner.pollOnce(), "a stopped worker locks nothing");
+        assertEquals(List.of(2), engine.requestedBatchSizes);
+    }
+
+    @Test
+    void aShutdownDuringAFetchStillRunsTheTasksItLocked() throws Exception {
+        FakeEngine engine = new FakeEngine(1, false);
+        engine.fetchLatencyMs = 300;
+        var runner = new AgentWorkerMain.Runner(engine, work -> slowGateway(new AtomicInteger()), config(1));
+
+        Thread poll = Thread.ofVirtual().start(runner::pollOnce);
+        assertTrue(engine.fetching.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        runner.close();
+        poll.join();
+
+        assertEquals(List.of("task-0"), engine.completed);
+    }
+
+    @Test
     void descriptorTimeoutsAreClampedToTheWorkerMaximum() {
         AgentWorkDescriptor longCall = descriptor(3_600_000L);
         assertEquals(120_000L, AgentWorkerMain.withBoundedTimeout(longCall, Duration.ofMinutes(2)).timeoutMs());
@@ -305,7 +395,18 @@ class AgentWorkerRunnerTest {
         final List<String> heartbeatsAfterReport = Collections.synchronizedList(new ArrayList<>());
         final AtomicInteger completeConflicts = new AtomicInteger();
         final AtomicInteger completeAttempts = new AtomicInteger();
+        final AtomicInteger completeNetworkErrors = new AtomicInteger();
+        final AtomicInteger heartbeatNetworkErrors = new AtomicInteger();
+        final List<String> completeKeys = Collections.synchronizedList(new ArrayList<>());
+        final java.util.concurrent.CountDownLatch fetching = new java.util.concurrent.CountDownLatch(1);
         volatile long completeLatencyMs;
+        volatile long fetchLatencyMs;
+
+        private static void failInTransit(AtomicInteger remaining) {
+            if (remaining.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                throw new WorkerProtocolException(0, "NETWORK_ERROR", "connection reset");
+            }
+        }
 
         FakeEngine(List<LockedExternalTask> tasks) {
             this.heartbeatFails = false;
@@ -323,6 +424,8 @@ class AgentWorkerRunnerTest {
         @Override
         public synchronized List<LockedExternalTask> fetchAndLock(int maxTasks) {
             requestedBatchSizes.add(maxTasks);
+            fetching.countDown();
+            sleepQuietly(fetchLatencyMs);
             List<LockedExternalTask> locked = new ArrayList<>();
             while (locked.size() < maxTasks && !available.isEmpty()) {
                 LockedExternalTask task = available.poll();
@@ -337,6 +440,8 @@ class AgentWorkerRunnerTest {
                 RequestOptions options) {
             reporting.add(task.id());
             completeAttempts.incrementAndGet();
+            completeKeys.add(String.valueOf(options.idempotencyKey()));
+            failInTransit(completeNetworkErrors);
             requireLock(task);
             if (completeConflicts.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
                 throw new WorkerProtocolException(409, "CONCURRENT_MODIFICATION", "Runtime state changed concurrently");
@@ -361,6 +466,7 @@ class AgentWorkerRunnerTest {
         public void extendLock(LockedExternalTask task, Duration lockDuration) {
             extendCalls.incrementAndGet();
             if (reporting.contains(task.id())) heartbeatsAfterReport.add(task.id());
+            failInTransit(heartbeatNetworkErrors);
             if (heartbeatFails) throw new IllegalStateException("lock owned by another worker");
             requireLock(task);
             lockExpiry.put(task.id(), Instant.now().plus(lockDuration));

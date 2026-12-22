@@ -71,9 +71,17 @@ public final class AgentWorkerMain {
                 config.allowedModels().isEmpty() ? "(all)" : String.join(",", config.allowedModels()),
                 config.maxTasks(), config.lockDuration().toMillis());
 
-        Runner runner = new Runner(Engine.over(client, config, topics), gateways::gatewayFor, config, redactor);
+        Runner runner = new Runner(new RetryingEngine(Engine.over(client, config, topics),
+                retryBudget(config.lockDuration())), gateways::gatewayFor, config, redactor);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> runner.close(), "agent-worker-shutdown"));
         runner.runUntilInterrupted();
+    }
+
+    /** A retried report must still arrive within the lease its last heartbeat left it. */
+    static Duration retryBudget(Duration lockDuration) {
+        Duration third = lockDuration.dividedBy(3);
+        Duration maximum = Duration.ofSeconds(30);
+        return third.compareTo(maximum) < 0 ? third : maximum;
     }
 
     static List<String> topics(WorkerConfig config) {
@@ -174,6 +182,8 @@ public final class AgentWorkerMain {
 
     /** Concurrent fetch/process loop with per-task lock heartbeats. */
     static final class Runner implements AutoCloseable {
+        private static final Duration SHUTDOWN_REPORT_MARGIN = Duration.ofSeconds(10);
+
         private final Engine engine;
         private final Function<AgentWorkDescriptor, AgentGateway> gateways;
         private final WorkerConfig config;
@@ -187,6 +197,8 @@ public final class AgentWorkerMain {
         private final ScheduledExecutorService heartbeats =
                 Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("agent-heartbeat").factory());
         private final AtomicBoolean running = new AtomicBoolean(true);
+        /** Held while tasks are fetched and started, so a shutdown never drops tasks it just locked. */
+        private final ReentrantLock polling = new ReentrantLock();
         final AtomicLong completed = new AtomicLong();
         final AtomicLong failed = new AtomicLong();
         final AtomicLong abandoned = new AtomicLong();
@@ -241,6 +253,15 @@ public final class AgentWorkerMain {
          * or nothing was available).
          */
         int pollOnce() {
+            polling.lock();
+            try {
+                return running.get() ? fetchAndStart() : 0;
+            } finally {
+                polling.unlock();
+            }
+        }
+
+        private int fetchAndStart() {
             int free = slots.drainPermits();
             if (free == 0) return 0;
             List<LockedExternalTask> locked;
@@ -279,19 +300,25 @@ public final class AgentWorkerMain {
 
         /**
          * Extends the task lock every third of the lock duration until
-         * stopped. {@link #stop()} waits for an in-flight extension, so the
+         * stopped. The lock is lost when the engine refuses an extension, not
+         * when a request fails in transit (an engine replica being replaced):
+         * then the extension is repeated while the lock can still be ours. {@link #stop()} waits for an in-flight extension, so the
          * worker never reports a result while its own heartbeat is writing
          * the same task.
          */
         private final class Heartbeat {
+            private static final long HEARTBEAT_RETRY_MS = 250;
+
             private final LockedExternalTask task;
             private final ReentrantLock guard = new ReentrantLock();
             private final AtomicBoolean lockLost = new AtomicBoolean(false);
             private final ScheduledFuture<?> beat;
+            private long heldUntilNanos;
             private boolean stopped;
 
             Heartbeat(LockedExternalTask task) {
                 this.task = task;
+                this.heldUntilNanos = System.nanoTime() + config.lockDuration().toNanos();
                 long interval = Math.max(1, config.lockDuration().toMillis() / 3);
                 this.beat = heartbeats.scheduleAtFixedRate(this::extend, interval, interval, TimeUnit.MILLISECONDS);
             }
@@ -300,8 +327,16 @@ public final class AgentWorkerMain {
                 guard.lock();
                 try {
                     if (stopped || lockLost.get()) return;
+                    long sent = System.nanoTime();
                     engine.extendLock(task, config.lockDuration());
+                    heldUntilNanos = sent + config.lockDuration().toNanos();
                 } catch (RuntimeException exception) {
+                    if (RetryingEngine.isTransient(exception) && System.nanoTime() < heldUntilNanos) {
+                        LOG.log(System.Logger.Level.INFO, "agent_heartbeat_retried task_id={0} message={1}",
+                                task.id(), safeMessage(exception));
+                        heartbeats.schedule(this::extend, HEARTBEAT_RETRY_MS, TimeUnit.MILLISECONDS);
+                        return;
+                    }
                     lockLost.set(true);
                     LOG.log(System.Logger.Level.WARNING,
                             "agent_lock_lost task_id={0} activity_id={1} message={2}",
@@ -530,13 +565,22 @@ public final class AgentWorkerMain {
                     task.id(), task.activityId(), operation);
         }
 
-        /** Stops fetching and waits up to 30 seconds for in-flight tasks. */
+        /**
+         * Stops fetching and waits for in-flight tasks, long enough for the longest model
+         * call and its report. The orchestrator's grace period may end the wait earlier.
+         */
         @Override
         public void close() {
             if (!running.getAndSet(false)) return;
-            tasks.shutdown();
+            polling.lock();
             try {
-                if (!tasks.awaitTermination(30, TimeUnit.SECONDS)) tasks.shutdownNow();
+                tasks.shutdown();
+            } finally {
+                polling.unlock();
+            }
+            Duration longest = config.maxTimeout().plus(SHUTDOWN_REPORT_MARGIN);
+            try {
+                if (!tasks.awaitTermination(longest.toMillis(), TimeUnit.MILLISECONDS)) tasks.shutdownNow();
             } catch (InterruptedException interrupted) {
                 tasks.shutdownNow();
                 Thread.currentThread().interrupt();
