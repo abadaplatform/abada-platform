@@ -1,0 +1,103 @@
+---
+title: Manage a project from Git
+description: Link a project to a branch so each push is validated and deployed, with the project read-only in Studio.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Link a project to a branch of your repository and the branch becomes its
+source. Abada pulls each push, validates it, and deploys it with its commit.
+The project's files are read-only in Studio, so what runs is always what was
+reviewed in Git.
+
+This is optional and per project: your other projects are edited in Studio as
+before. GitHub, GitLab, Gitea and Forgejo work the same way, hosted or on your
+own network without Internet access. Abada only reads the branch and never
+pushes to it.
+
+<Aside>
+To deploy to the default project from your own CI pipeline instead, with Studio
+still editable, see [Deploy from Git with CI](/user/git-ci-deploy/).
+</Aside>
+
+## Link a project
+
+<Steps>
+
+1. Put the project in a repository, at its root. In Studio's explorer, **Export
+   project folder** gives a ZIP with the right layout: unpack it, commit it and
+   push it.
+
+2. Create a credential that can read the repository: an access token for an
+   `https://` address, or a read-only deploy key for an SSH address.
+
+3. In Studio, choose the project's name in the header, then the **Git** tab. Enter the repository, the
+   branch and the credential, and choose **Link project**. You must own the
+   project and have the right to deploy.
+
+4. For an SSH address, compare the server key fingerprint Studio shows with the
+   one your Git server publishes.
+
+5. Optional: add a push webhook in your Git server with the address and secret
+   Studio shows, so a push is deployed at once instead of at the next check. The
+   secret is shown once.
+
+</Steps>
+
+If Studio holds files that are missing from the branch or differ from it, the
+first synchronization stops and lists them, so nothing is lost by accident.
+Commit them, or save the link again with **Replace what Studio holds**.
+
+## What you see in Studio
+
+A banner on every page of the project names the repository, the branch and the
+commit in service. Diagrams, forms and files open as usual but cannot be
+changed, and **Deploy & Start** becomes **Start**.
+
+| After a push | Result |
+| --- | --- |
+| Every file is valid | The changed processes get a new version that shows the commit. Running instances finish on the version they started with |
+| One file is invalid | Nothing is deployed. The banner shows the commit and each error; push a fix |
+| A file was removed | It is removed from the project. A removed process is archived, and its deployed versions stay available |
+| The Git server does not answer | The current version keeps running, and Abada tries again |
+
+## Roll back in an emergency
+
+**Versions & rollback** in Operations still works. The banner then says that the
+process runs another version than the branch. Your rollback stays in place until
+a commit changes that process, so fix or revert the file in Git next.
+
+## Apply an Insight proposal
+
+An approved proposal is not adopted in place. Open it in **Insight**, choose
+**Download patch**, then apply it in your repository:
+
+```bash
+git apply insight-42.patch
+```
+
+Commit it and merge it through your usual review. The proposal is marked as
+adopted when that commit is deployed.
+
+## Go back to editing in Studio
+
+**Unlink from Git** keeps the project's files as they are and makes them
+editable again. Later pushes are no longer deployed.
+
+## For administrators
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ABADA_GIT_ALLOWED_HOSTS` | every host | Git servers that projects may link to, comma-separated. Set it when the engine can reach internal services |
+| `ABADA_GIT_ALLOWED_SCHEMES` | `https,ssh` | Add `http` only for a server without TLS on a network you trust |
+| `ABADA_GIT_FETCH_TIMEOUT` | `2m` | Longest download |
+| `ABADA_GIT_MAX_DOWNLOAD_BYTES` | `268435456` | Largest download |
+
+<Aside type="caution">
+Whoever can push to the linked branch can deploy. Protect the branch and require
+reviews on it.
+</Aside>
+
+Tokens, deploy keys and webhook secrets are encrypted with
+`ABADA_ENCRYPTION_KEY` and never shown again. The exact rules and the API are in
+the [reference](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/git-managed-projects.md).

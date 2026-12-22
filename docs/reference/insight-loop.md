@@ -65,8 +65,14 @@ key matches the target.
 
 `DRAFT → IN_REVIEW → ADOPTED | REJECTED | SUPERSEDED`
 
+In a [Git-managed project](git-managed-projects.md):
+`DRAFT → IN_REVIEW → APPROVED → ADOPTED`
+
 - `ADOPTED`: the policy is satisfied and the target deployment/checksum is
   still latest; a new native APL version was deployed.
+- `APPROVED`: the policy is satisfied in a Git-managed project; nothing is
+  deployed. The proposal is exported as a patch and becomes `ADOPTED` when a
+  synchronized commit deploys that exact source.
 - `REJECTED`: any authorized reviewer rejected with a non-empty comment.
 - `SUPERSEDED`: the targeted definition changed before final approval.
 

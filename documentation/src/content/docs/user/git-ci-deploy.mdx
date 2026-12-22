@@ -11,8 +11,8 @@ records the commit SHA, the ref and the repository it came from, and Studio
 shows that commit next to the version.
 
 This is opt-in. Deploying from Studio or with a plain
-`POST /api/v1/processes/deploy` works as before, and Abada itself never
-talks to your Git server: CI sends the commit it built from.
+`POST /api/v1/processes/deploy` works as before, and with this recipe Abada
+never talks to your Git server: CI sends the commit it built from.
 
 ## What gets recorded
 
@@ -61,9 +61,9 @@ Give `sourceRepository` without credentials. The engine refuses a URL such as
 version.
 </Aside>
 
-Processes are deployed to the default project. Linking a project to a
-repository, with Studio editing turned off for it, is the next step of the
-Git track (G3).
+Processes are deployed to the default project. To let Abada follow a branch
+itself, for any project and with Studio read-only for it, see
+[Manage a project from Git](/user/git-managed-projects/).
 
 ## GitHub Actions
 

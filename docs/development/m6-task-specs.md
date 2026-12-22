@@ -202,6 +202,8 @@ talk to any Git server.
 
 ### G3 — Git-managed projects (read-only, per project)
 
+Contract: [`git-managed-projects.md`](../reference/git-managed-projects.md).
+
 **Work.** An owner can link one project to a repository and branch. Abada
 pulls on a webhook or on a schedule (HTTPS token or SSH deploy key, stored
 encrypted like tool credentials), imports with G1, and deploys with G2

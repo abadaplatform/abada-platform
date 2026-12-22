@@ -70,6 +70,7 @@ export default defineConfig({
             { label: 'Loops, routes and review decisions', slug: 'user/process-patterns' },
             { label: 'Agent nodes and the Agent Worker', slug: 'user/agent-worker' },
             { label: 'Deploy from Git with CI', slug: 'user/git-ci-deploy' },
+            { label: 'Manage a project from Git', slug: 'user/git-managed-projects' },
           ],
         },
         {

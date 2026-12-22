@@ -44,7 +44,8 @@ flowchart LR
 5. **Govern.** Studio review (approve/reject) under the snapshotted policy.
    When satisfied and the target is still latest, the proposed APL deploys
    through the normal engine command as a new immutable version
-   (`ADOPTED`). A stale target becomes `SUPERSEDED`. Rejection requires a
+   (`ADOPTED`). In a Git-managed project it becomes `APPROVED` instead and is
+   exported as a patch, then `ADOPTED` when the branch deploys it. A stale target becomes `SUPERSEDED`. Rejection requires a
    non-empty comment and is terminal.
 
 ## Durable data model
