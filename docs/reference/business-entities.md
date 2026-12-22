@@ -129,9 +129,18 @@ Any project member may call them.
 The `entity.created` event carries the entity id, type and version, business
 key, chain hash, key id, process key and instance id, never field values.
 
+## In Studio
+
+Operations → a process → **Entities** opens the project's entities: filter by
+type or business key, then pick one to see its data, the expression each field
+came from, the process and instance that sealed it (**Open instance** goes to
+that instance), the chain hash and signing key, and the sealed JSON. `pii`
+fields show as *encrypted* for members who may not read them. **Verify** asks
+the engine to recompute every hash, chain link and signature and lists any
+problem it finds.
+
 ## Not yet
 
-- Studio entity view (data, per-field provenance, link to the instance).
 - Per-field provenance names the mapping expression and the instance; the
   node and the actor kind that wrote each variable need variable-writer
   tracking in the engine.

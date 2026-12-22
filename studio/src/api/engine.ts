@@ -245,6 +245,50 @@ export interface EngineInfoResponse {
 export type IncidentKind = 'WORK_FAILED' | 'LOOP_EXHAUSTED' | 'MISSING_CORRELATION_KEY' | 'TOOL_OUTCOME_UNKNOWN';
 
 /** An operator-visible runtime incident (`GET /v1/projects/{projectId}/incidents`). */
+/** A Business Entity of a project (ADR-004): read-only, created by sealing processes. */
+export interface EntitySummaryDTO {
+  id: string;
+  projectId: string;
+  typeKey: string;
+  businessKey: string;
+  status: 'ACTIVE' | 'ARCHIVED' | 'ERASED';
+  headVersion: number;
+  createdByInstanceId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One sealed version: `content` holds `entity`, `data`, `system` and `provenance`. */
+export interface EntityVersionDTO {
+  entityId: string;
+  version: number;
+  typeKey: string;
+  typeVersion: number;
+  content: {
+    format?: string;
+    entity?: Record<string, unknown>;
+    data?: Record<string, unknown>;
+    system?: Record<string, unknown>;
+    provenance?: Record<string, { source?: string; expression?: string; instance_id?: string }>;
+  };
+  contentSha256: string;
+  prevChainSha256: string | null;
+  chainSha256: string;
+  signature: string;
+  keyId: string;
+  sourceInstanceId: string | null;
+  committedBy: string;
+  committedAt: string;
+}
+
+export interface EntityVerificationDTO {
+  entityId: string;
+  valid: boolean;
+  headVersion: number;
+  versions: { version: number; contentIntact: boolean; chainIntact: boolean; signatureValid: boolean; keyId: string }[];
+  problems: string[];
+}
+
 export interface DefinitionVersionDTO {
   version: number;
   deploymentId: string;
@@ -513,6 +557,37 @@ export class EngineAPI {
   }
 
   /** Version history of a process, newest first (E16). */
+  /** Business Entities of a project, newest first, optionally of one type or business key. */
+  static async getEntities(projectId: string, filter: { type?: string; key?: string } = {}): Promise<EntitySummaryDTO[]> {
+    const query = new URLSearchParams({ size: '100' });
+    if (filter.type) query.set('type', filter.type);
+    if (filter.key) query.set('key', filter.key);
+    const res = await authenticatedFetch(`${this.BASE_URL}/projects/${projectId}/entities?${query}`,
+      { headers: this.getHeaders() });
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
+  /** One sealed version of an entity; pii values come decrypted only for operators, maintainers and owners. */
+  static async getEntityVersion(projectId: string, entityId: string, version: number): Promise<EntityVersionDTO> {
+    const res = await authenticatedFetch(
+      `${this.BASE_URL}/projects/${projectId}/entities/${encodeURIComponent(entityId)}/versions/${version}`,
+      { headers: this.getHeaders() },
+    );
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
+  /** Recomputes the entity's hashes, chain and signatures on the engine. */
+  static async verifyEntity(projectId: string, entityId: string): Promise<EntityVerificationDTO> {
+    const res = await authenticatedFetch(
+      `${this.BASE_URL}/projects/${projectId}/entities/${encodeURIComponent(entityId)}/verify`,
+      { headers: this.getHeaders() },
+    );
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
   static async getVersions(projectId: string, processKey: string): Promise<DefinitionVersionDTO[]> {
     const res = await authenticatedFetch(
       `${this.BASE_URL}/projects/${projectId}/processes/${encodeURIComponent(processKey)}/versions`,
