@@ -30,17 +30,16 @@ The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
 Migration numbers: B1 takes `V45`, B2 `V46` and G2 `V47`.
 
-Progress on 2026-12-22: C1, C2 and G2 are merged on `dev`, with the engine side
-of B1 and B2 (the read and verify API included, planned for this week). G1,
-planned for 12-07 → 12-13, is late: its pull request is open and it moves to
-this week. The Studio entity view (B2) is also in an open pull request. U0
-joined the scope on 2026-12-22.
+Progress on 2026-12-22: G1, G2, C1 and C2 are merged on `dev`, with the engine
+side of B1 (export and import included) and B2 (read and verify API included).
+The Studio entity view (B2) is in an open pull request. U0 joined the scope on
+2026-12-22.
 
 | Week (2026–2027) | Git sync | Business Entities | Kubernetes |
 | --- | --- | --- | --- |
 | 12-07 → 12-13 | G1 | B1 engine side (`ENTITY_TYPE`, validation) | C1 |
 | 12-14 → 12-20 | G2 | B2 seal, hash chain, signature | C2 |
-| 12-21 → 12-27 | G1 (moved from 12-07) | B2 Studio entity view | C3 |
+| 12-21 → 12-27 | G1 merged (planned for 12-07) | B2 Studio entity view | C3 |
 | 12-28 → 01-03 | G3 | B1 graphical editor in Studio | — |
 | 01-04 → 01-10 | G3 | B3 | — |
 | 01-11 → 01-17 | — | B4 | 1.3.0-rc.1 and gate report |
@@ -292,7 +291,7 @@ diff, four-eyes approval and a commit by engine command. Processes can attach
 an entity at start or mid-run, to read a pinned version or to change it.
 
 - [x] B0 Decision: ADR-004, task specifications, roadmap entry
-- [ ] B1 Entity Types: `ENTITY_TYPE` project resource, validation, graphical Studio editor like the Form Designer with the YAML side by side or behind a switch, Git sync export and import (engine side done: resource kind, schema, rules, validation; see [`entity-types.md`](../reference/entity-types.md))
+- [ ] B1 Entity Types: `ENTITY_TYPE` project resource, validation, graphical Studio editor like the Form Designer with the YAML side by side or behind a switch, Git sync export and import (done: resource kind, schema, rules, validation, export and import; the graphical editor is still open; see [`entity-types.md`](../reference/entity-types.md))
 - [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view (engine side done: tables, mapping checks, sealing, signature, API; see [`business-entities.md`](../reference/business-entities.md); the Studio view is still open)
 - [ ] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version
 - [ ] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check
