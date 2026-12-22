@@ -44,6 +44,13 @@ public class SecurityConfig {
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/v1", "/v1/info", "/actuator/health", "/actuator/health/**", "/swagger-ui/**", "/swagger-ui.html",
                         "/v3/api-docs/**").permitAll()
+                // Git servers cannot sign in: the call is authenticated by the link's own webhook secret (G3).
+                .requestMatchers(HttpMethod.POST, "/v1/git-webhooks/*").permitAll()
+                // Linking a branch deploys what it holds, so it needs the right to deploy as well as the project role.
+                .requestMatchers(HttpMethod.PUT, "/v1/projects/*/git-link")
+                        .hasAnyAuthority("SCOPE_process:deploy", AbadaRoles.DEPLOYER, AbadaRoles.ADMIN)
+                .requestMatchers(HttpMethod.POST, "/v1/projects/*/git-link/sync")
+                        .hasAnyAuthority("SCOPE_process:deploy", AbadaRoles.DEPLOYER, AbadaRoles.ADMIN)
                 .requestMatchers(HttpMethod.POST, "/v1/projects")
                         .hasAnyAuthority("SCOPE_project:create", AbadaRoles.PROJECT_CREATOR, AbadaRoles.ADMIN)
                 .requestMatchers(HttpMethod.POST, "/v1/projects/*/documents/*/deploy")

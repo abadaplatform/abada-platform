@@ -82,7 +82,7 @@ public class ProjectDocumentService {
     @Transactional
     public ProjectProcessDocumentEntity create(String projectId, String processKey,
             String description, String aplSource, String folderId, String fileName) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         var parsed = parse(aplSource);
         String key = validateKey(processKey);
         if (!key.equals(parsed.getId())) {
@@ -115,7 +115,7 @@ public class ProjectDocumentService {
     @Transactional
     public ProjectProcessDocumentEntity rename(String projectId, String documentId,
             long expectedRevision, String fileName) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectProcessDocumentEntity document = find(projectId, documentId);
         requireMutable(document);
         if (document.getEntityVersion() != expectedRevision) throw conflict();
@@ -130,7 +130,7 @@ public class ProjectDocumentService {
     @Transactional
     public ProjectProcessDocumentEntity move(String projectId, String documentId,
             long expectedRevision, String folderId) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectProcessDocumentEntity document = find(projectId, documentId);
         requireMutable(document);
         if (document.getEntityVersion() != expectedRevision) throw conflict();
@@ -145,7 +145,7 @@ public class ProjectDocumentService {
     @Transactional
     public ProjectProcessDocumentEntity save(String projectId, String documentId,
             long expectedRevision, String description, String aplSource) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectProcessDocumentEntity document = find(projectId, documentId);
         if (document.getStatus() != ProjectProcessDocumentEntity.Status.ACTIVE) {
             throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.ENGINE_COMMAND_REJECTED,
@@ -168,7 +168,7 @@ public class ProjectDocumentService {
     @Transactional
     public ProjectProcessDocumentEntity archive(String projectId, String documentId,
             long expectedRevision, boolean archived) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectProcessDocumentEntity document = find(projectId, documentId);
         if (document.getEntityVersion() != expectedRevision) throw conflict();
         document.setStatus(archived ? ProjectProcessDocumentEntity.Status.ARCHIVED
@@ -179,7 +179,7 @@ public class ProjectDocumentService {
 
     @Transactional
     public ProcessDefinitionEntity deploy(String projectId, String documentId, long expectedRevision) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectProcessDocumentEntity document = find(projectId, documentId);
         if (document.getEntityVersion() != expectedRevision) throw conflict();
         ProcessDefinitionEntity deployed = engine.deploy(projectId, new ByteArrayInputStream(
@@ -229,6 +229,16 @@ public class ProjectDocumentService {
      */
     public String processKeyOf(String aplSource) {
         return parse(aplSource).getId();
+    }
+
+    /** The processes this one calls or delegates to, which must be deployed before it. */
+    public java.util.Set<String> calledProcessesOf(String aplSource) {
+        var definition = parse(aplSource);
+        java.util.Set<String> called = new java.util.TreeSet<>();
+        definition.getCallProcesses().values().forEach(call -> called.add(call.processKey()));
+        definition.getAllDelegations().values().forEach(delegates ->
+                delegates.forEach(delegate -> called.add(delegate.process())));
+        return called;
     }
 
     private com.abada.engine.core.model.ParsedProcessDefinition parse(String source) {

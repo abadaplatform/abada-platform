@@ -52,9 +52,12 @@ public class ProcessController {
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
     private final com.abada.engine.audit.AdminAuditRecorder audit;
+    private final com.abada.engine.project.ProjectAccessService access;
 
     public ProcessController(AbadaEngine engine, UserContextProvider context, IdempotencyService idempotencyService,
-            ObjectMapper objectMapper, com.abada.engine.audit.AdminAuditRecorder audit) {
+            ObjectMapper objectMapper, com.abada.engine.audit.AdminAuditRecorder audit,
+            com.abada.engine.project.ProjectAccessService access) {
+        this.access = access;
         this.audit = audit;
         this.engine = engine;
         this.context = context;
@@ -91,6 +94,7 @@ public class ProcessController {
         }
         return ResponseEntity.ok(idempotencyService.execute(idempotencyKey, "process.deploy", request,
                 new TypeReference<DeploymentResponse>() {}, () -> {
+            access.requireNotGitManaged(ProjectConstants.DEFAULT_PROJECT_ID);
             ProcessDefinitionEntity deployed = engine.deploy(ProjectConstants.DEFAULT_PROJECT_ID,
                     new ByteArrayInputStream(source),
                     new BpmnParseOptions(selectedProfiles, rejectVendorExtensions, strict), gitSource);

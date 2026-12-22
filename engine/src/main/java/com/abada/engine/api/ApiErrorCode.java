@@ -29,5 +29,9 @@ public enum ApiErrorCode {
     OBJECT_STORE_UNAVAILABLE,
     /** The file's record exists but its contents are missing from the object store (S9). */
     FILE_UNAVAILABLE,
+    /** The project follows a Git branch; its files and deployments change only through a commit (G3). */
+    GIT_MANAGED_PROJECT,
+    /** The Git server refused or did not answer, or the branch does not exist; {@code message} says which (G3). */
+    GIT_REMOTE_FAILED,
     INTERNAL_ERROR
 }

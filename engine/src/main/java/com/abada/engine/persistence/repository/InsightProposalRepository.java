@@ -28,6 +28,9 @@ public interface InsightProposalRepository extends JpaRepository<InsightProposal
             + "ORDER BY p.createdAt DESC")
     Optional<InsightProposalEntity> findLatestDraftForDeployment(@Param("deploymentId") String deploymentId);
 
+    List<InsightProposalEntity> findByProjectIdAndStatusOrderByCreatedAtAsc(
+            String projectId, InsightProposalEntity.Status status);
+
     List<InsightProposalEntity> findByWindowId(long windowId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

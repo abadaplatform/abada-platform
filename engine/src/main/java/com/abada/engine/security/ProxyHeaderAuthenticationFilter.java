@@ -27,7 +27,7 @@ public class ProxyHeaderAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
         return "/v1".equals(path) || "/v1/info".equals(path) || "/actuator/health".equals(path)
-                || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs");
+                || path.startsWith("/v1/git-webhooks/") || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs");
     }
 
     @Override

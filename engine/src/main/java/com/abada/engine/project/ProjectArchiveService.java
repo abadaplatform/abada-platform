@@ -126,8 +126,34 @@ public class ProjectArchiveService {
     @Transactional
     public ImportResult importFiles(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
             boolean dryRun) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        return apply(projectId, input, inputFolders, dryRun, false, false);
+    }
+
+    /**
+     * Makes the project the same as the folder (G3): the folder wins over Studio, a file it no
+     * longer holds is removed (a resource) or archived (a process document). With
+     * {@code keepStudio}, used the first time a project follows a branch, anything that would be
+     * overwritten or removed refuses the whole call with {@code 409} instead.
+     */
+    @Transactional
+    public ImportResult mirrorFiles(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
+            boolean keepStudio) {
+        return apply(projectId, input, inputFolders, false, true, keepStudio);
+    }
+
+    /** Where a process document sits in the project folder, or empty when the project has none with this key. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<String> documentPath(String projectId, String processKey) {
+        access.requireVisible(projectId);
+        Snapshot snapshot = snapshot(projectId, true);
+        return java.util.Optional.ofNullable(snapshot.documentsByKey.get(processKey)).map(snapshot::pathOf);
+    }
+
+    private ImportResult apply(String projectId, Map<String, byte[]> input, Set<String> inputFolders,
+            boolean dryRun, boolean mirror, boolean keepStudio) {
+        access.requireEditable(projectId, Role.MAINTAINER);
         Manifest manifest = readManifest(input.get(MANIFEST));
+        manifest.mirror = mirror;
         Snapshot snapshot = snapshot(projectId, true);
 
         List<String> ignored = new ArrayList<>();
@@ -180,13 +206,15 @@ public class ProjectArchiveService {
                 if (studioPath != null) touchedResources.add(studioPath);
             } else {
                 touchedResources.add(path);
-                planResource(projectId, path, file.getValue(), manifest, snapshot, entries, writes);
+                planResource(projectId, path, file.getValue(), manifest, snapshot, entries, moves, writes);
             }
         }
 
         List<String> notInImport = new ArrayList<>();
         snapshot.documents.forEach((path, document) -> {
-            if (!touchedDocuments.contains(document.getProcessKey())) notInImport.add(path);
+            if (touchedDocuments.contains(document.getProcessKey())) return;
+            if (mirror && document.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED) return;
+            notInImport.add(path);
         });
         snapshot.resources.forEach((path, resource) -> {
             if (!touchedResources.contains(path)) notInImport.add(path);
@@ -203,14 +231,18 @@ public class ProjectArchiveService {
                             "path", entry.path(), "type", entry.type(), "reason", entry.reason())).toList()));
         }
         notInImport.sort(null);
+        if (keepStudio) requireNothingLost(entries, notInImport);
         if (dryRun) {
             return new ImportResult(false, entries, createdFolders, sorted(ignored), notInImport);
         }
 
         Map<String, String> folderIds = new HashMap<>(snapshot.folderIds);
         for (String path : wantedFolders) ensureFolder(projectId, path, folderIds);
+        if (mirror) removeUntouched(projectId, snapshot, touchedDocuments, touchedResources);
         moves.forEach(move -> move.accept(folderIds));
+        resources.flush();
         writes.forEach(write -> write.accept(folderIds));
+        if (mirror) removeFoldersExcept(projectId, wantedFolders, snapshot);
 
         long changed = entries.stream().filter(entry -> entry.action() == Action.CREATE
                 || entry.action() == Action.UPDATE).count();
@@ -219,8 +251,67 @@ public class ProjectArchiveService {
                         .put("created", entries.stream().filter(e -> e.action() == Action.CREATE).count())
                         .put("updated", entries.stream().filter(e -> e.action() == Action.UPDATE).count())
                         .put("unchanged", entries.size() - changed)
-                        .put("foldersCreated", createdFolders.size()));
+                        .put("foldersCreated", createdFolders.size())
+                        .put("removed", mirror ? notInImport.size() : null));
         return new ImportResult(true, entries, createdFolders, sorted(ignored), notInImport);
+    }
+
+    /** The first synchronisation never drops work done in Studio unless the owner asked for it. */
+    private static void requireNothingLost(List<Entry> entries, List<String> notInFolder) {
+        List<Map<String, String>> lost = new ArrayList<>();
+        for (Entry entry : entries) {
+            if (entry.action() == Action.UPDATE) {
+                lost.add(Map.of("path", entry.path(), "type", entry.type(), "reason", "differs from the copy in Studio"));
+            }
+        }
+        for (String path : notInFolder) {
+            lost.add(Map.of("path", path, "type", "", "reason", "is in Studio and not in the folder"));
+        }
+        if (lost.isEmpty()) return;
+        throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.CONCURRENT_MODIFICATION,
+                lost.size() + " file(s) in Studio would be overwritten or removed. Export the project and commit it, "
+                        + "or link again and choose to replace what Studio holds. Nothing was changed.",
+                Map.of("conflicts", lost));
+    }
+
+    /** Archives the active documents and deletes the resources the folder does not hold. */
+    private void removeUntouched(String projectId, Snapshot snapshot, Set<String> touchedDocuments,
+            Set<String> touchedResources) {
+        for (ProjectProcessDocumentEntity document : snapshot.documents.values()) {
+            if (touchedDocuments.contains(document.getProcessKey())
+                    || document.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED) continue;
+            documentService.archive(projectId, document.getId(), document.getEntityVersion(), true);
+        }
+        snapshot.resources.forEach((path, resource) -> {
+            if (!touchedResources.contains(path)) treeService.deleteResource(projectId, resource.getId());
+        });
+        // Hibernate would insert before it deletes; a file that replaces another may reuse its name or key.
+        resources.flush();
+    }
+
+    /** Removes the user folders the folder does not hold; archived documents in them go to the project root. */
+    private void removeFoldersExcept(String projectId, Set<String> wanted, Snapshot snapshot) {
+        Set<String> gone = new java.util.HashSet<>();
+        for (String path : snapshot.userFolders) {
+            if (!wanted.contains(path)) gone.add(snapshot.folderIds.get(path));
+        }
+        if (gone.isEmpty()) return;
+        for (ProjectProcessDocumentEntity document : documents.findByProjectIdOrderByProcessKeyAsc(projectId)) {
+            if (document.getFolderId() != null && gone.contains(document.getFolderId())) document.setFolderId(null);
+        }
+        documents.flush();
+        for (String path : snapshot.userFolders) {
+            // Shallowest first; deleting a folder takes its sub-folders with it.
+            String parent = parentOf(path);
+            if (wanted.contains(path) || gone.contains(snapshot.folderIds.get(parent))) continue;
+            treeService.deleteFolder(projectId, snapshot.folderIds.get(path));
+        }
+    }
+
+    /** The revision the next step of the same import must name: the previous step's change is written first. */
+    private long revisionOf(ProjectProcessDocumentEntity document) {
+        documents.flush();
+        return document.getEntityVersion();
     }
 
     private void planDocument(String projectId, String path, String key, String source, Manifest manifest,
@@ -243,39 +334,40 @@ public class ProjectArchiveService {
         }
         String description = declared == null ? existing.getDescription() : declared.description;
         boolean archived = declared == null
-                ? existing.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED : declared.archived;
+                ? !manifest.mirror && existing.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED : declared.archived;
         String local = documentFingerprint(path, description, archived, normalizeSource(source));
         String studio = documentFingerprint(snapshot.pathOf(existing), existing.getDescription(),
                 existing.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED,
                 normalizeSource(existing.getAplSource()));
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base);
+        Action action = decide(local, studio, base, manifest.mirror);
         entries.add(new Entry(path, "DOCUMENT", action, reason(action, base)));
         if (action != Action.UPDATE) return;
         String documentId = existing.getId();
         writes.add(folderIds -> {
             ProjectProcessDocumentEntity document = documentService.get(projectId, documentId);
             if (document.getStatus() == ProjectProcessDocumentEntity.Status.ARCHIVED) {
-                document = documentService.archive(projectId, documentId, document.getEntityVersion(), false);
+                document = documentService.archive(projectId, documentId, revisionOf(document), false);
             }
             if (!normalizeSource(document.getAplSource()).equals(normalizeSource(source))
                     || !document.getDescription().equals(description.strip())) {
-                document = documentService.save(projectId, documentId, document.getEntityVersion(),
+                document = documentService.save(projectId, documentId, revisionOf(document),
                         description, source);
             }
             if (!fileName.equals(document.getFileName())) {
-                document = documentService.rename(projectId, documentId, document.getEntityVersion(), fileName);
+                document = documentService.rename(projectId, documentId, revisionOf(document), fileName);
             }
             String folderId = folderPath == null ? null : folderIds.get(folderPath);
             if (!Objects.equals(folderId, document.getFolderId())) {
-                document = documentService.move(projectId, documentId, document.getEntityVersion(), folderId);
+                document = documentService.move(projectId, documentId, revisionOf(document), folderId);
             }
-            if (archived) documentService.archive(projectId, documentId, document.getEntityVersion(), true);
+            if (archived) documentService.archive(projectId, documentId, revisionOf(document), true);
         });
     }
 
     private void planResource(String projectId, String path, byte[] content, Manifest manifest,
-            Snapshot snapshot, List<Entry> entries, List<Consumer<Map<String, String>>> writes) {
+            Snapshot snapshot, List<Entry> entries, List<Consumer<Map<String, String>>> moves,
+            List<Consumer<Map<String, String>>> writes) {
         ManifestResource declared = manifest.resources.get(path);
         String folderPath = parentOf(path);
         String name = nameOf(path);
@@ -292,11 +384,18 @@ public class ProjectArchiveService {
         }
         String contentType = declared != null && declared.contentType != null ? declared.contentType
                 : existing.getContentType();
+        if (manifest.mirror && declared != null && declared.kind != null && declared.kind != existing.getKind()) {
+            entries.add(new Entry(path, declared.kind.name(), Action.UPDATE, null));
+            moves.add(folderIds -> treeService.deleteResource(projectId, existing.getId()));
+            writes.add(folderIds -> treeService.createResource(projectId,
+                    folderPath == null ? null : folderIds.get(folderPath), name, contentType, declared.kind, content));
+            return;
+        }
         String local = resourceFingerprint(path, existing.getKind(), contentType, content);
         String studio = resourceFingerprint(path, existing.getKind(), existing.getContentType(),
                 existing.getContent());
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base);
+        Action action = decide(local, studio, base, manifest.mirror);
         if (action == Action.CONFLICT && declared != null && declared.kind != null
                 && declared.kind != existing.getKind()) {
             entries.add(new Entry(path, existing.getKind().name(), action,
@@ -390,10 +489,18 @@ public class ProjectArchiveService {
         String studio = resourceFingerprint(studioPath, existing.getKind(), existing.getContentType(),
                 existing.getContent());
         String base = declared == null ? null : declared.fingerprint;
-        Action action = decide(local, studio, base);
+        Action action = decide(local, studio, base, manifest.mirror);
         entries.add(new Entry(path, type, action, reason(action, base)));
         if (action != Action.UPDATE) return studioPath;
         String resourceId = existing.getId();
+        if (manifest.mirror && !path.equals(studioPath)) {
+            // Recreated rather than moved, so two types can also swap their paths in one commit.
+            moves.add(folderIds -> treeService.deleteResource(projectId, resourceId));
+            writes.add(folderIds -> treeService.createResource(projectId,
+                    folderPath == null ? null : folderIds.get(folderPath), name, contentType,
+                    ProjectResourceEntity.Kind.ENTITY_TYPE, content));
+            return studioPath;
+        }
         (path.equals(studioPath) ? writes : moves).add(folderIds -> {
             ProjectResourceEntity resource = treeService.requireResource(projectId, resourceId);
             String folderId = folderPath == null ? null : folderIds.get(folderPath);
@@ -414,10 +521,12 @@ public class ProjectArchiveService {
      * Three-way decision against the fingerprint the export recorded: the same
      * on both sides is unchanged; changed only in Studio keeps Studio's copy;
      * changed only in the folder is applied; changed on both sides, or an
-     * existing entry the folder has no record of, is a conflict.
+     * existing entry the folder has no record of, is a conflict. A mirror takes
+     * the folder's copy whatever the base says.
      */
-    private static Action decide(String local, String studio, String base) {
+    private static Action decide(String local, String studio, String base, boolean mirror) {
         if (local.equals(studio)) return Action.UNCHANGED;
+        if (mirror) return Action.UPDATE;
         if (base == null) return Action.CONFLICT;
         if (local.equals(base)) return Action.KEEP_STUDIO;
         if (studio.equals(base)) return Action.UPDATE;
@@ -571,6 +680,8 @@ public class ProjectArchiveService {
     private record ManifestResource(ProjectResourceEntity.Kind kind, String contentType, String fingerprint) {}
 
     private static final class Manifest {
+        /** The folder is the source and replaces what Studio holds (G3). */
+        boolean mirror;
         final List<String> folders = new ArrayList<>();
         final Map<String, ManifestDocument> documents = new LinkedHashMap<>();
         final Map<String, ManifestResource> resources = new LinkedHashMap<>();
@@ -750,7 +861,7 @@ public class ProjectArchiveService {
     }
 
     /** APL source as exported: as saved, with exactly one final newline. */
-    static String normalizeSource(String source) {
+    public static String normalizeSource(String source) {
         String value = source == null ? "" : source;
         int end = value.length();
         while (end > 0 && (value.charAt(end - 1) == '\n' || value.charAt(end - 1) == '\r')) end--;

@@ -108,7 +108,7 @@ public class ProjectTreeService {
 
     @Transactional
     public ProjectFolderEntity createFolder(String projectId, String parentId, String name) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         validateNodeName(name, "Folder");
         if (SYSTEM_ROOT_FOLDER_NAMES.contains(name)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_REQUEST,
@@ -134,7 +134,7 @@ public class ProjectTreeService {
 
     @Transactional
     public ProjectFolderEntity renameFolder(String projectId, String folderId, String name) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         validateNodeName(name, "Folder");
         if (SYSTEM_ROOT_FOLDER_NAMES.contains(name)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_REQUEST,
@@ -152,7 +152,7 @@ public class ProjectTreeService {
 
     @Transactional
     public ProjectFolderEntity moveFolder(String projectId, String folderId, String newParentId) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectFolderEntity folder = requireFolder(projectId, folderId);
         requireUserFolder(folder);
         String parent = nullIfBlank(newParentId);
@@ -181,7 +181,7 @@ public class ProjectTreeService {
      */
     @Transactional
     public void deleteFolder(String projectId, String folderId) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectFolderEntity root = requireFolder(projectId, folderId);
         requireUserFolder(root);
         Set<String> subtree = subtreeIds(projectId, root);
@@ -212,7 +212,7 @@ public class ProjectTreeService {
     @Transactional
     public ProjectResourceEntity createResource(String projectId, String folderId, String name,
             String contentType, ProjectResourceEntity.Kind kind, byte[] content) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         validateNodeName(name, "File");
         String folder = nullIfBlank(folderId);
         if (folder != null) requireFolder(projectId, folder);
@@ -245,7 +245,7 @@ public class ProjectTreeService {
     @Transactional
     public ProjectResourceEntity replaceResource(String projectId, String resourceId,
             long expectedRevision, String contentType, byte[] content) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         ProjectResourceEntity resource = requireResource(projectId, resourceId);
         if (resource.getEntityVersion() != expectedRevision) throw conflict();
         if (resource.getKind() == ProjectResourceEntity.Kind.TOOL_SERVER) {
@@ -265,7 +265,7 @@ public class ProjectTreeService {
     @Transactional
     public ProjectResourceEntity renameResource(String projectId, String resourceId,
             long expectedRevision, String name) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         validateNodeName(name, "File");
         ProjectResourceEntity resource = requireResource(projectId, resourceId);
         if (resource.getEntityVersion() != expectedRevision) throw conflict();
@@ -279,7 +279,7 @@ public class ProjectTreeService {
     @Transactional
     public ProjectResourceEntity moveResource(String projectId, String resourceId,
             long expectedRevision, String folderId) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         String folder = nullIfBlank(folderId);
         if (folder != null) requireFolder(projectId, folder);
         ProjectResourceEntity resource = requireResource(projectId, resourceId);
@@ -295,7 +295,7 @@ public class ProjectTreeService {
 
     @Transactional
     public void deleteResource(String projectId, String resourceId) {
-        access.requireActive(projectId, Role.MAINTAINER);
+        access.requireEditable(projectId, Role.MAINTAINER);
         resources.delete(requireResource(projectId, resourceId));
     }
 

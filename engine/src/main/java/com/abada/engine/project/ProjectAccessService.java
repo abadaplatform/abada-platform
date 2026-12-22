@@ -34,6 +34,65 @@ public class ProjectAccessService {
         this.members = members;
     }
 
+    private com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setGitLinks(com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks) {
+        this.gitLinks = gitLinks;
+    }
+
+    /** Actor recorded for what a commit of the linked branch changed (G3). */
+    public static final String GIT_SYNC_ACTOR = "git-sync";
+
+    /** The one project the current thread applies a commit to; set only by {@link #asGitSync}. */
+    private static final ThreadLocal<String> GIT_SYNC_PROJECT = new ThreadLocal<>();
+
+    /**
+     * Runs {@code work} as the synchronisation of one Git-managed project: it may change that
+     * project, and no other, without a member's identity. Never call it for a user's request.
+     */
+    public <T> T asGitSync(String projectId, java.util.function.Supplier<T> work) {
+        Identity previousIdentity = IdentityContext.get().orElse(null);
+        String previousProject = GIT_SYNC_PROJECT.get();
+        GIT_SYNC_PROJECT.set(projectId);
+        IdentityContext.set(new Identity(GIT_SYNC_ACTOR, java.util.List.of()));
+        try {
+            return work.get();
+        } finally {
+            if (previousProject == null) GIT_SYNC_PROJECT.remove();
+            else GIT_SYNC_PROJECT.set(previousProject);
+            if (previousIdentity == null) IdentityContext.clear();
+            else IdentityContext.set(previousIdentity);
+        }
+    }
+
+    private static boolean isGitSync(String projectId) {
+        return projectId != null && projectId.equals(GIT_SYNC_PROJECT.get());
+    }
+
+    /** Whether the project follows a Git branch and is read-only outside of it (G3). */
+    public boolean isGitManaged(String projectId) {
+        return gitLinks != null && gitLinks.existsById(projectId);
+    }
+
+    /** {@link #requireActive} for a change to the project's files or a deployment: refused when Git manages them. */
+    public ProjectEntity requireEditable(String projectId, Role... roles) {
+        ProjectEntity project = requireActive(projectId, roles);
+        requireNotGitManaged(projectId);
+        return project;
+    }
+
+    /** Refuses a change that must come from the linked branch, unless the synchronisation makes it. */
+    public void requireNotGitManaged(String projectId) {
+        if (gitLinks == null || isGitSync(projectId)) return;
+        gitLinks.findById(projectId).ifPresent(link -> {
+            throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.GIT_MANAGED_PROJECT,
+                    "This project is managed by Git and read-only here. Change it on branch '" + link.getBranch()
+                            + "' of " + link.getRepository(),
+                    java.util.Map.of("repository", link.getRepository(), "branch", link.getBranch()));
+        });
+    }
+
     public Identity identity() {
         return IdentityContext.get().orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,
                 ApiErrorCode.AUTHENTICATION_REQUIRED, "Authentication is required"));
@@ -41,7 +100,7 @@ public class ProjectAccessService {
 
     public ProjectEntity requireVisible(String projectId) {
         ProjectEntity project = projects.findById(projectId).orElseThrow(this::notFound);
-        if (!isGlobalAdmin() && membership(projectId) == null) throw notFound();
+        if (!isGitSync(projectId) && !isGlobalAdmin() && membership(projectId) == null) throw notFound();
         return project;
     }
 
@@ -56,7 +115,7 @@ public class ProjectAccessService {
 
     public ProjectEntity require(String projectId, Role... roles) {
         ProjectEntity project = projects.findById(projectId).orElseThrow(this::notFound);
-        if (isGlobalAdmin()) return project;
+        if (isGitSync(projectId) || isGlobalAdmin()) return project;
         ProjectMemberEntity member = membership(projectId);
         Set<Role> granted = member == null ? Set.of() : member.getRoles();
         if (Arrays.stream(roles).noneMatch(granted::contains)) {

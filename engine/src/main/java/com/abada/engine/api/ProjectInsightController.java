@@ -44,10 +44,13 @@ public class ProjectInsightController {
     private final InsightProposalService proposalService;
     private final InsightPolicyService policyService;
     private final ProjectAccessService access;
+    private final com.abada.engine.project.ProjectArchiveService archives;
 
     public ProjectInsightController(InsightProposalRepository proposals,
             InsightProposalReviewRepository reviews, InsightProposalService proposalService,
-            InsightPolicyService policyService, ProjectAccessService access) {
+            InsightPolicyService policyService, ProjectAccessService access,
+            com.abada.engine.project.ProjectArchiveService archives) {
+        this.archives = archives;
         this.proposals = proposals;
         this.reviews = reviews;
         this.proposalService = proposalService;
@@ -89,6 +92,24 @@ public class ProjectInsightController {
                 .orElseThrow(() -> new InsightNotFoundException(proposalId));
         return ResponseEntity.ok(InsightProposalDetailDTO.from(proposal,
                 reviews.findByProposalIdOrderByCreatedAtAsc(proposalId)));
+    }
+
+    /**
+     * The proposal as a patch for the project folder ({@code git apply}), so a Git-managed project takes it
+     * through a pull request instead of adopting it in place (G3).
+     */
+    @GetMapping(value = "/proposals/{proposalId}/patch", produces = "text/x-patch")
+    public ResponseEntity<byte[]> patch(@PathVariable String projectId, @PathVariable long proposalId) {
+        access.requireVisible(projectId);
+        InsightProposalEntity proposal = proposals.findByIdAndProjectId(proposalId, projectId)
+                .orElseThrow(() -> new InsightNotFoundException(proposalId));
+        String path = archives.documentPath(projectId, proposal.getDefinitionKey())
+                .orElse("processes/" + proposal.getDefinitionKey() + ".apl.yaml");
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("insight-" + proposalId + ".patch").build().toString())
+                .body(com.abada.engine.git.GitPatch.of(path, proposal.getTargetSource(), proposal.getProposedSource()));
     }
 
     @PostMapping("/proposals/{proposalId}/reviews")
