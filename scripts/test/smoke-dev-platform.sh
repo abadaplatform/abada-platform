@@ -13,6 +13,9 @@ NAMESPACE="${ABADA_NAMESPACE:-abada}"
 ENGINE_DEPLOYMENT="deployment/${ABADA_RELEASE:-abada}-engine"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
+# Assertions are silent jq filters: name the one that failed.
+set -E
+trap 'echo "Error: smoke test failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || { echo "Error: required command '$1' is unavailable" >&2; exit 69; }

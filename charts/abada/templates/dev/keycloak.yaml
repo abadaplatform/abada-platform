@@ -3,7 +3,7 @@
 {{- $origin := include "abada.origin" . -}}
 {{- $groupsMapper := dict "name" "groups" "protocol" "openid-connect" "protocolMapper" "oidc-group-membership-mapper" "config" (dict "full.path" "false" "id.token.claim" "true" "access.token.claim" "true" "userinfo.token.claim" "true" "claim.name" "groups") -}}
 {{- $audienceMapper := dict "name" "audience" "protocol" "openid-connect" "protocolMapper" "oidc-audience-mapper" "config" (dict "included.client.audience" .Values.oidc.audience "id.token.claim" "true" "access.token.claim" "true") -}}
-{{- $groups := list "abada-task-user" "abada-process-controller" "abada-deployer" "abada-operator" "abada-worker" "abada-insight-reviewer" "abada-project-creator" "abada-admin" -}}
+{{- $groups := list "managers" "customers" "cuistos" "abada-task-user" "abada-process-controller" "abada-deployer" "abada-operator" "abada-worker" "abada-insight-reviewer" "abada-project-creator" "abada-admin" -}}
 {{- $groupList := list -}}
 {{- range $groups }}{{- $groupList = append $groupList (dict "name" .) -}}{{- end -}}
 {{- $realm := dict
@@ -20,8 +20,8 @@
   "users" (list
     (dict "username" (printf "service-account-%s" .Values.agentWorker.auth.clientId) "enabled" true "serviceAccountClientId" .Values.agentWorker.auth.clientId "groups" (list "abada-worker"))
     (dict "username" (printf "service-account-%s" .Values.oidc.keycloakAdmin.clientId) "enabled" true "serviceAccountClientId" .Values.oidc.keycloakAdmin.clientId "clientRoles" (dict "realm-management" (list "manage-users" "query-users" "view-users" "query-groups" "view-groups" "manage-groups" "view-realm")))
-    (dict "username" "alice" "email" "alice@abada.io" "enabled" true "credentials" (list (dict "type" "password" "value" "alice" "temporary" false)) "groups" (list "abada-task-user" "abada-process-controller" "abada-deployer" "abada-insight-reviewer" "abada-project-creator" "abada-admin"))
-    (dict "username" "bob" "email" "bob@abada.io" "enabled" true "credentials" (list (dict "type" "password" "value" "bob" "temporary" false)) "groups" (list "abada-task-user" "abada-process-controller"))
+    (dict "username" "alice" "email" "alice@abada.io" "enabled" true "credentials" (list (dict "type" "password" "value" "alice" "temporary" false)) "groups" (list "customers" "abada-task-user" "abada-process-controller" "abada-deployer" "abada-insight-reviewer" "abada-project-creator" "abada-admin"))
+    (dict "username" "bob" "email" "bob@abada.io" "enabled" true "credentials" (list (dict "type" "password" "value" "bob" "temporary" false)) "groups" (list "cuistos" "abada-task-user" "abada-process-controller"))
   )
 -}}
 # DEVELOPMENT ONLY: Keycloak in dev mode for kind, served at <host>/auth with
