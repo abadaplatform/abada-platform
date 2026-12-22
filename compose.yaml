@@ -103,6 +103,11 @@ services:
       ABADA_PRICE_CATALOG_ENABLED: ${ABADA_PRICE_CATALOG_ENABLED:-true}
       ABADA_PRICE_CATALOG_URL: ${ABADA_PRICE_CATALOG_URL:-https://openrouter.ai/api/v1/models}
       ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+      # Git-managed projects: which Git servers a project may be linked to (empty allows every host).
+      ABADA_GIT_ALLOWED_SCHEMES: ${ABADA_GIT_ALLOWED_SCHEMES:-https,ssh}
+      ABADA_GIT_ALLOWED_HOSTS: ${ABADA_GIT_ALLOWED_HOSTS:-}
+      ABADA_GIT_FETCH_TIMEOUT: ${ABADA_GIT_FETCH_TIMEOUT:-2m}
+      ABADA_GIT_MAX_DOWNLOAD_BYTES: ${ABADA_GIT_MAX_DOWNLOAD_BYTES:-268435456}
       ABADA_SCRIPTS_ENABLED: ${ABADA_SCRIPTS_ENABLED:-false}
       ABADA_DELEGATES_ALLOWED_CLASSES: ${ABADA_DELEGATES_ALLOWED_CLASSES:-}
       ABADA_KEYCLOAK_URL: ${ABADA_KEYCLOAK_URL:-http://keycloak.localhost}

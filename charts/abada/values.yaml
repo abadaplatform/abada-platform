@@ -133,6 +133,12 @@ engine:
   environment: production
   insightEnabled: true
   scriptsEnabled: false
+  # Git-managed projects: the Git servers a project may be linked to. An empty
+  # allowedHosts allows every host. With networkPolicy.egress.restrict, also
+  # open the way to them in networkPolicy.egress.extraRules (443 or 22).
+  git:
+    allowedSchemes: "https,ssh"
+    allowedHosts: ""
   telemetry:
     enabled: false
     otlpEndpoint: ""
