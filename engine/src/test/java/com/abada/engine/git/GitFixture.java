@@ -42,6 +42,20 @@ final class GitFixture implements AutoCloseable {
         return git.commit().setMessage(message).setAuthor(dev).setCommitter(dev).setSign(false).call().getName();
     }
 
+    /** Takes into the working copy what the engine pushed to the branch, and returns the commit. */
+    org.eclipse.jgit.revwalk.RevCommit pull() throws Exception {
+        git.reset().setMode(org.eclipse.jgit.api.ResetCommand.ResetType.HARD).setRef("refs/heads/" + BRANCH).call();
+        return git.log().setMaxCount(1).call().iterator().next();
+    }
+
+    String read(String path) throws IOException {
+        return Files.readString(directory.resolve(path));
+    }
+
+    boolean holds(String path) {
+        return Files.exists(directory.resolve(path));
+    }
+
     static String apl(String key, String topic) {
         return """
                 version: abada.io/v1

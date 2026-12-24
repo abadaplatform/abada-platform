@@ -3,6 +3,7 @@ package com.abada.engine.api;
 import com.abada.engine.git.GitLinkService;
 import com.abada.engine.git.GitLinkService.GitLink;
 import com.abada.engine.git.GitLinkService.LinkRequest;
+import com.abada.engine.git.GitLinkService.ResolveRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,6 +45,12 @@ public class ProjectGitLinkController {
     @PostMapping("/sync")
     public ResponseEntity<GitLink> sync(@PathVariable String projectId) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(links.requestSync(projectId));
+    }
+
+    /** For each file changed on both sides, keeps the version of Studio or of the branch (G4). */
+    @PostMapping("/resolve")
+    public ResponseEntity<GitLink> resolve(@PathVariable String projectId, @RequestBody ResolveRequest request) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(links.resolve(projectId, request));
     }
 
     @PostMapping("/webhook-secret")

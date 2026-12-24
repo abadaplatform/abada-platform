@@ -49,7 +49,8 @@ public class SecurityConfig {
                 // Linking a branch deploys what it holds, so it needs the right to deploy as well as the project role.
                 .requestMatchers(HttpMethod.PUT, "/v1/projects/*/git-link")
                         .hasAnyAuthority("SCOPE_process:deploy", AbadaRoles.DEPLOYER, AbadaRoles.ADMIN)
-                .requestMatchers(HttpMethod.POST, "/v1/projects/*/git-link/sync")
+                .requestMatchers(HttpMethod.POST, "/v1/projects/*/git-link/sync",
+                        "/v1/projects/*/git-link/resolve")
                         .hasAnyAuthority("SCOPE_process:deploy", AbadaRoles.DEPLOYER, AbadaRoles.ADMIN)
                 .requestMatchers(HttpMethod.POST, "/v1/projects")
                         .hasAnyAuthority("SCOPE_project:create", AbadaRoles.PROJECT_CREATOR, AbadaRoles.ADMIN)

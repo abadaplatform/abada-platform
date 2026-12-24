@@ -9,6 +9,8 @@ import com.abada.engine.core.versioning.DeploymentSource;
 import com.abada.engine.persistence.entity.ProcessDefinitionEntity;
 import com.abada.engine.persistence.entity.ProjectGitLinkEntity;
 import com.abada.engine.persistence.entity.ProjectGitLinkEntity.AuthType;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.ErrorKind;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.Mode;
 import com.abada.engine.persistence.entity.ProjectMemberEntity.Role;
 import com.abada.engine.persistence.entity.ProjectProcessDocumentEntity;
 import com.abada.engine.persistence.repository.ProcessDefinitionRepository;
@@ -16,6 +18,7 @@ import com.abada.engine.persistence.repository.ProjectGitLinkRepository;
 import com.abada.engine.persistence.repository.ProjectProcessDocumentRepository;
 import com.abada.engine.persistence.repository.ProjectRepository;
 import com.abada.engine.project.ProjectAccessService;
+import com.abada.engine.project.ProjectArchiveService;
 import com.abada.engine.security.AesEncryption;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
@@ -27,8 +30,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.eclipse.jgit.lib.Repository;
@@ -50,18 +57,26 @@ public class GitLinkService {
     static final int MAX_SECRET_BYTES = 16 * 1024;
     static final long MAX_WEBHOOK_BYTES = 25L * 1024 * 1024;
 
-    public enum Status { PENDING, SYNCING, SYNCED, FAILED }
+    public enum Status { PENDING, SYNCING, SYNCED, FAILED, CONFLICT }
 
     /** What an owner asks for. An omitted secret keeps the stored one while the repository stays the same. */
     public record LinkRequest(String repository, String branch, AuthType authType, String username, String secret,
-            Integer pollIntervalSeconds, Boolean replaceExisting) {
+            Integer pollIntervalSeconds, Boolean replaceExisting, Mode mode) {
         @Override
         public String toString() {
             return "LinkRequest[" + repository + "#" + branch + ", " + authType + ", secret=****]";
         }
     }
 
-    public record SyncError(String message, String commit, Instant at) {}
+    public record SyncError(ErrorKind kind, String message, String commit, Instant at) {}
+
+    /** Changes made in Studio that are not in the branch yet, and when they become a commit. */
+    public record Pending(Instant since, Instant commitAt, List<String> editors) {}
+
+    public enum Side { STUDIO, GIT }
+
+    /** The version to keep of each file changed on both sides. */
+    public record ResolveRequest(Map<String, Side> files) {}
 
     /** A process whose current version is not the one the branch deployed, for example after a rollback. */
     public record Drift(String processKey, int deployedVersion, Integer rollbackOf, String deployedBy) {}
@@ -70,10 +85,11 @@ public class GitLinkService {
     public record GitLink(boolean linked, String repository, String branch, AuthType authType, String username,
             String secretHint, String hostKeyFingerprint, Integer pollIntervalSeconds, String webhookPath,
             String webhookSecret, Status status, String commit, String commitMessage, Instant syncedAt,
-            Instant checkedAt, SyncError error, List<Drift> drift, String linkedBy, Instant linkedAt) {
+            Instant checkedAt, SyncError error, List<Drift> drift, String linkedBy, Instant linkedAt, Mode mode,
+            Pending pending, List<String> conflicts) {
         static GitLink none() {
             return new GitLink(false, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null);
+                    null, null, null, null, null, null, null, null);
         }
 
         @Override
@@ -91,12 +107,14 @@ public class GitLinkService {
     private final GitRemoteClient remotes;
     private final AdminAuditRecorder audit;
     private final TransactionTemplate transactions;
+    private final ProjectArchiveService archives;
+    private final GitProperties properties;
     private final SecureRandom random = new SecureRandom();
 
     public GitLinkService(ProjectGitLinkRepository links, ProjectRepository projects,
             ProjectProcessDocumentRepository documents, ProcessDefinitionRepository definitions,
             ProjectAccessService access, AesEncryption encryption, GitRemoteClient remotes, AdminAuditRecorder audit,
-            TransactionTemplate transactions) {
+            TransactionTemplate transactions, ProjectArchiveService archives, GitProperties properties) {
         this.links = links;
         this.projects = projects;
         this.documents = documents;
@@ -106,6 +124,8 @@ public class GitLinkService {
         this.remotes = remotes;
         this.audit = audit;
         this.transactions = transactions;
+        this.archives = archives;
+        this.properties = properties;
     }
 
     @Transactional(readOnly = true)
@@ -144,6 +164,10 @@ public class GitLinkService {
         if (username != null && username.length() > 255) throw invalid("username is longer than 255 characters");
         boolean sameRepository = existing != null && existing.getRepository().equals(repository);
         String secret = secret(request, auth, existing, sameRepository);
+        Mode mode = request.mode() != null ? request.mode() : existing != null ? existing.getMode() : Mode.READ_ONLY;
+        if (mode == Mode.TWO_WAY && auth == AuthType.NONE) {
+            throw invalid("Sending the changes made in Studio needs a token or a deploy key that may write");
+        }
 
         GitRemoteClient.Head head;
         try {
@@ -151,11 +175,15 @@ public class GitLinkService {
             boolean keepHostKey = sameRepository && blank(request.secret());
             head = remotes.head(new GitRemoteClient.Remote(repository, branch, auth, username, secret,
                     keepHostKey ? existing.getSshHostKey() : null));
+            if (mode == Mode.TWO_WAY) {
+                remotes.requireWritable(new GitRemoteClient.Remote(repository, branch, auth, username, secret,
+                        head.hostKey()));
+            }
         } catch (GitRemoteException exception) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.GIT_REMOTE_FAILED, exception.getMessage());
         }
         return transactions.execute(status -> save(projectId, repository, branch, auth, username, secret, poll,
-                Boolean.TRUE.equals(request.replaceExisting()), head));
+                Boolean.TRUE.equals(request.replaceExisting()), mode, head));
     }
 
     private String secret(LinkRequest request, AuthType auth, ProjectGitLinkEntity existing, boolean sameRepository) {
@@ -177,7 +205,7 @@ public class GitLinkService {
     }
 
     private GitLink save(String projectId, String repository, String branch, AuthType auth, String username,
-            String secret, int poll, boolean replaceExisting, GitRemoteClient.Head head) {
+            String secret, int poll, boolean replaceExisting, Mode mode, GitRemoteClient.Head head) {
         access.requireActive(projectId, Role.OWNER);
         projects.findByIdForUpdate(projectId);
         ProjectGitLinkEntity link = links.findForUpdate(projectId).orElse(null);
@@ -196,6 +224,12 @@ public class GitLinkService {
         String beforeRepository = link.getRepository();
         String beforeBranch = link.getBranch();
         boolean followsAnother = !repository.equals(beforeRepository) || !branch.equals(beforeBranch);
+        if (!created && link.getMode() == Mode.TWO_WAY && mode == Mode.READ_ONLY && !followsAnother
+                && link.getEditedAt() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.CONCURRENT_MODIFICATION,
+                    "Changes made in Studio are not in the branch yet. Synchronize first, then make Studio read-only");
+        }
+        link.setMode(mode);
         link.setRepository(repository);
         link.setBranch(branch);
         link.setAuthType(auth);
@@ -210,10 +244,16 @@ public class GitLinkService {
             link.setLastCommit(null);
             link.setLastCommitMessage(null);
             link.setLastSyncedAt(null);
+            link.setSyncState(null);
+            link.setFirstEditedAt(null);
+            link.setEditedAt(null);
+            link.setEditedBy(null);
         }
         link.setReplaceExisting(replaceExisting);
         link.setLastError(null);
         link.setLastErrorAt(null);
+        link.setLastErrorKind(null);
+        link.setConflicts(null);
         link.setFailedCommit(null);
         link.setAttempts(0);
         link.setNextCheckAt(now);
@@ -225,7 +265,7 @@ public class GitLinkService {
         audit.recordSuccess(AdminAuditActions.PROJECT_GIT_LINK, AdminAuditActions.TARGET_PROJECT, projectId, projectId,
                 AdminAuditDetails.create().put("created", created)
                         .change("repository", beforeRepository, repository).change("branch", beforeBranch, branch)
-                        .put("authType", auth).put("pollIntervalSeconds", poll)
+                        .put("authType", auth).put("mode", mode).put("pollIntervalSeconds", poll)
                         .put("replaceExisting", replaceExisting));
         return describe(link, webhookSecret);
     }
@@ -249,6 +289,48 @@ public class GitLinkService {
         link.setCheckRequested(true);
         link.setRetryFailed(true);
         link.setNextCheckAt(Instant.now());
+        return describe(links.save(link), null);
+    }
+
+    /**
+     * Chooses between Studio and the branch for each file changed on both sides, then synchronizes. The choice holds
+     * for the content seen in the conflict: a file that changes again meanwhile is asked about again.
+     */
+    @Transactional
+    public GitLink resolve(String projectId, ResolveRequest request) {
+        access.requireActive(projectId, Role.OWNER, Role.MAINTAINER);
+        ProjectGitLinkEntity link = links.findForUpdate(projectId).orElseThrow(GitLinkService::notLinked);
+        List<GitSyncState.Conflict> conflicts = GitSyncState.conflicts(link.getConflicts());
+        if (conflicts.isEmpty()) {
+            throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.CONCURRENT_MODIFICATION,
+                    "There is no conflict to resolve any more");
+        }
+        Map<String, Side> choices = request == null || request.files() == null ? Map.of() : request.files();
+        Set<String> asked = conflicts.stream().map(GitSyncState.Conflict::path).collect(Collectors.toSet());
+        if (!choices.keySet().equals(asked) || choices.values().stream().anyMatch(Objects::isNull)) {
+            throw invalid("Choose STUDIO or GIT for each of these files: " + String.join(", ", new TreeSet<>(asked)));
+        }
+        GitSyncState state = GitSyncState.parse(link.getSyncState());
+        Map<String, String> fingerprints = archives.state(projectId).fingerprints();
+        for (GitSyncState.Conflict conflict : conflicts) {
+            // Agreeing on one side's present content leaves only the other side's change.
+            GitSyncState.Side before = state.side(conflict.path());
+            state.files().put(conflict.path(), choices.get(conflict.path()) == Side.STUDIO
+                    ? new GitSyncState.Side(conflict.git(), before.studio())
+                    : new GitSyncState.Side(before.git(), fingerprints.get(conflict.path())));
+        }
+        link.setSyncState(GitSyncState.write(state));
+        link.setConflicts(null);
+        link.setLastError(null);
+        link.setLastErrorAt(null);
+        link.setLastErrorKind(null);
+        link.setCheckRequested(true);
+        link.setRetryFailed(true);
+        link.setNextCheckAt(Instant.now());
+        audit.recordSuccess(AdminAuditActions.PROJECT_GIT_RESOLVE, AdminAuditActions.TARGET_PROJECT, projectId,
+                projectId, AdminAuditDetails.create().put("commit", link.getFailedCommit())
+                        .put("files", choices.entrySet().stream().map(choice -> choice.getKey() + ": "
+                                + choice.getValue()).sorted().toList()));
         return describe(links.save(link), null);
     }
 
@@ -328,15 +410,23 @@ public class GitLinkService {
     private GitLink describe(ProjectGitLinkEntity link, String webhookSecret) {
         Status status = link.getLeaseExpiresAt() != null && link.getLeaseExpiresAt().isAfter(Instant.now())
                 || link.isRetryFailed() ? Status.SYNCING
+                : link.getLastErrorKind() == ErrorKind.CONFLICT ? Status.CONFLICT
                 : link.getLastError() != null ? Status.FAILED
                 : link.getLastCommit() == null ? Status.PENDING : Status.SYNCED;
         SyncError error = link.getLastError() == null ? null
-                : new SyncError(link.getLastError(), link.getFailedCommit(), link.getLastErrorAt());
+                : new SyncError(link.getLastErrorKind(), link.getLastError(), link.getFailedCommit(), link.getLastErrorAt());
         return new GitLink(true, link.getRepository(), link.getBranch(), link.getAuthType(), link.getUsername(),
                 link.getSecretHint(), GitRemoteClient.fingerprint(link.getSshHostKey()),
                 link.getPollIntervalSeconds(), "/api/v1/git-webhooks/" + link.getWebhookId(), webhookSecret, status,
                 link.getLastCommit(), link.getLastCommitMessage(), link.getLastSyncedAt(), link.getLastCheckedAt(),
-                error, drift(link), link.getLinkedBy(), link.getCreatedAt());
+                error, drift(link), link.getLinkedBy(), link.getCreatedAt(), link.getMode(), pending(link),
+                GitSyncState.conflicts(link.getConflicts()).stream().map(GitSyncState.Conflict::path).toList());
+    }
+
+    private Pending pending(ProjectGitLinkEntity link) {
+        if (link.getEditedAt() == null) return null;
+        return new Pending(link.getFirstEditedAt(), properties.commitDue(link),
+                link.getEditedBy() == null ? List.of() : List.of(link.getEditedBy().split("\n")));
     }
 
     private List<Drift> drift(ProjectGitLinkEntity link) {

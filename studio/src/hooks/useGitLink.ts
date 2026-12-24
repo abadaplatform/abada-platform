@@ -3,11 +3,13 @@ import { GitLink, GitLinkAPI } from '@/api/gitLink';
 
 const LINKED_POLL_MS = 10_000;
 const BUSY_POLL_MS = 2_000;
+const UNSENT_POLL_MS = 5_000;
 const UNLINKED_POLL_MS = 60_000;
 
 const pollDelay = (link: GitLink | null): number => {
   if (!link?.linked) return UNLINKED_POLL_MS;
-  return link.status === 'PENDING' || link.status === 'SYNCING' ? BUSY_POLL_MS : LINKED_POLL_MS;
+  if (link.status === 'PENDING' || link.status === 'SYNCING') return BUSY_POLL_MS;
+  return link.pending ? UNSENT_POLL_MS : LINKED_POLL_MS;
 };
 
 /**

@@ -116,6 +116,72 @@ public class ProjectArchiveService {
         return new ExportedProject(project.getSlug(), files, new TreeSet<>(snapshot.folderIds.keySet()));
     }
 
+    /**
+     * The active files of a project with what identifies each one: the fingerprint covers the content and what only
+     * the manifest records (description, kind, content type), and {@code processPaths} gives each process its file.
+     */
+    public record ProjectState(SortedMap<String, byte[]> files, SortedMap<String, String> fingerprints,
+            SortedMap<String, String> processPaths, SortedSet<String> folders) {}
+
+    @Transactional(readOnly = true)
+    public ProjectState state(String projectId) {
+        ProjectEntity project = access.requireVisible(projectId);
+        Snapshot snapshot = snapshot(projectId, false);
+        ProjectState state = new ProjectState(new TreeMap<>(), new TreeMap<>(), new TreeMap<>(),
+                new TreeSet<>(snapshot.userFolders));
+        snapshot.documents.forEach((path, document) -> {
+            state.files.put(path, documentBytes(document));
+            state.fingerprints.put(path, documentFingerprint(path, document.getDescription(), false,
+                    normalizeSource(document.getAplSource())));
+            state.processPaths.put(document.getProcessKey(), path);
+        });
+        snapshot.resources.forEach((path, resource) -> {
+            state.files.put(path, resource.getContent());
+            state.fingerprints.put(path, resourceFingerprint(path, resource.getKind(), resource.getContentType(),
+                    resource.getContent()));
+        });
+        state.files.put(MANIFEST, manifest(project, snapshot).getBytes(StandardCharsets.UTF_8));
+        return state;
+    }
+
+    /**
+     * The manifest of the branch with the entries of {@code studioPaths} taken from Studio's (G4), so a file kept
+     * from Studio also keeps its description, kind and content type.
+     */
+    public byte[] mergeManifests(byte[] branch, byte[] studio, Set<String> studioPaths, Set<String> folderPaths) {
+        readManifest(branch); // the same errors as an import
+        try {
+            var mine = (com.fasterxml.jackson.databind.node.ObjectNode) yaml.readTree(studio);
+            JsonNode read = branch == null ? null : yaml.readTree(branch);
+            com.fasterxml.jackson.databind.node.ObjectNode merged;
+            if (read instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+                merged = object;
+            } else {
+                merged = mine.deepCopy();
+                merged.remove(List.of("documents", "resources"));
+            }
+            for (String section : List.of("documents", "resources")) {
+                var target = merged.path(section) instanceof com.fasterxml.jackson.databind.node.ObjectNode object
+                        ? object : merged.putObject(section);
+                for (String path : studioPaths) {
+                    JsonNode entry = mine.path(section).get(path);
+                    if (entry == null) target.remove(path);
+                    else target.set(path, entry);
+                }
+            }
+            var folderList = merged.putArray("folders");
+            folderPaths.forEach(folderList::add);
+            return yaml.writeValueAsBytes(merged);
+        } catch (java.io.IOException exception) {
+            throw invalid(MANIFEST + " is not valid YAML");
+        }
+    }
+
+    /** The folders a manifest lists. */
+    public Set<String> manifestFolders(byte[] content) {
+        return new TreeSet<>(readManifest(content).folders);
+    }
+
     // ------------------------------------------------------------------ import
 
     /**

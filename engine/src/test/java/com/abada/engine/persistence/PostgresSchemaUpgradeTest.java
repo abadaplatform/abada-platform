@@ -38,7 +38,7 @@ class PostgresSchemaUpgradeTest {
                 .load();
         assertThat(latest.migrate().success).isTrue();
         assertThat(latest.validateWithResult().validationSuccessful).isTrue();
-        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("48");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("49");
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
@@ -418,9 +418,9 @@ class PostgresSchemaUpgradeTest {
                     assertThat(columns.next()).as("process_start_inputs." + column).isTrue();
                 }
             }
-            // V48 (G3): the branch a project follows, and approved proposals that wait for a commit.
+            // V48 (G3) and V49 (G4): the branch a project follows, and approved proposals that wait for a commit.
             for (String column : new String[] {"webhook_id", "repository", "branch", "secret_enc", "last_commit",
-                    "next_check_at", "lease_owner"}) {
+                    "next_check_at", "lease_owner", "sync_mode", "sync_state", "conflicts", "edited_at"}) {
                 try (var columns = metadata.getColumns(null, schema, "project_git_links", column)) {
                     assertThat(columns.next()).as("project_git_links." + column).isTrue();
                 }

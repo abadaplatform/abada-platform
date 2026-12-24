@@ -12,7 +12,15 @@ import com.abada.engine.git.GitLinkService.GitLink;
 import com.abada.engine.git.GitLinkService.LinkRequest;
 import com.abada.engine.git.GitLinkService.Status;
 import com.abada.engine.git.GitSyncWorker.Outcome;
+import com.abada.engine.persistence.entity.PrincipalEntity;
 import com.abada.engine.persistence.entity.ProjectGitLinkEntity.AuthType;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.ErrorKind;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.Mode;
+import com.abada.engine.persistence.entity.ProjectProcessDocumentEntity;
+import com.abada.engine.persistence.repository.PrincipalRepository;
+import com.abada.engine.persistence.repository.ProjectProcessDocumentRepository;
+import com.abada.engine.project.ProjectDocumentService;
+import com.abada.engine.project.ProjectService;
 import com.abada.engine.project.ProjectConstants;
 import com.abada.engine.security.Identity;
 import com.abada.engine.security.IdentityContext;
@@ -27,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -69,13 +78,17 @@ class SelfHostedGitServerTest {
     @Autowired GitLinkService links;
     @Autowired GitSyncWorker worker;
     @Autowired DefinitionVersionService versions;
+    @Autowired ProjectDocumentService documents;
+    @Autowired ProjectService projects;
+    @Autowired PrincipalRepository principals;
+    @Autowired ProjectProcessDocumentRepository documentRepository;
     @Autowired DatabaseTestHelper database;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
     @LocalServerPort int port;
     @TempDir Path temp;
 
-    private final String project = ProjectConstants.DEFAULT_PROJECT_ID;
+    private String project = ProjectConstants.DEFAULT_PROJECT_ID;
     private GitFixture repo;
     private String name;
 
@@ -156,6 +169,96 @@ class SelfHostedGitServerTest {
         assertThat(versions.versions(project, "loan")).hasSize(2);
     }
 
+    @Test
+    void studioChangesArePushedWithATokenAndAProtectedBranchKeepsThemWaiting() throws Exception {
+        push("First", "loan.v1");
+        push("Second", "loan.v2");
+        studioProject();
+        String reader = api("POST", "/users/dev/tokens", json.writeValueAsString(Map.of("name", "r-" + name,
+                "scopes", List.of("read:repository")))).get("sha1").asText();
+        assertThatThrownBy(() -> links.link(project, twoWay(https(AuthType.HTTPS_TOKEN, reader))))
+                .satisfies(SelfHostedGitServerTest::refusedByTheServer).hasMessageNotContaining(reader);
+
+        links.link(project, twoWay(https(AuthType.HTTPS_TOKEN, token)));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.APPLIED);
+        edit("loan.v3");
+        links.requestSync(project);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(git("log -1 --format=%H,%an,%s main")).isEqualTo(links.get(project).commit() + ",owner,Update " + LOAN);
+        assertThat(git("rev-list --count main")).as("the shallow fetch leaves the history whole").isEqualTo("3");
+        assertThat(onTheServer()).contains("loan.v3");
+
+        api("POST", "/repos/dev/" + name + "/branch_protections",
+                "{\"rule_name\":\"main\",\"branch_name\":\"main\",\"enable_push\":false}");
+        edit("loan.v4");
+        links.requestSync(project);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.UNREACHABLE);
+        GitLink refused = links.get(project);
+        assertThat(refused.error().kind()).isEqualTo(ErrorKind.PUSH);
+        assertThat(refused.error().message()).doesNotContain(token);
+        assertThat(refused.pending()).isNotNull();
+        assertThat(onTheServer()).contains("loan.v3");
+
+        api("DELETE", "/repos/dev/" + name + "/branch_protections/main", null);
+        links.requestSync(project);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(links.get(project).pending()).isNull();
+        assertThat(links.get(project).error()).isNull();
+        assertThat(onTheServer()).contains("loan.v4");
+    }
+
+    @Test
+    void studioChangesArePushedOverSshWithAKeyThatMayWrite() throws Exception {
+        push("First", "loan.v1");
+        String url = "ssh://git@localhost:" + GITEA.getMappedPort(22) + "/dev/" + name + ".git";
+        studioProject();
+        String reader = deployKey("reader-" + name, true);
+        String writer = deployKey("writer-" + name, false);
+        register("writer-" + name, false);
+        assertThatThrownBy(() -> links.link(project, twoWay(ssh(url, reader))))
+                .satisfies(SelfHostedGitServerTest::refusedByTheServer);
+        links.link(project, twoWay(ssh(url, writer)));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.APPLIED);
+        edit("loan.v2");
+        links.requestSync(project);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(onTheServer()).contains("loan.v2");
+    }
+
+    private static LinkRequest twoWay(LinkRequest request) {
+        return new LinkRequest(request.repository(), request.branch(), request.authType(), request.username(),
+                request.secret(), request.pollIntervalSeconds(), request.replaceExisting(), Mode.TWO_WAY);
+    }
+
+    private void edit(String topic) {
+        ProjectProcessDocumentEntity document = documentRepository.findByProjectIdOrderByProcessKeyAsc(project).getFirst();
+        documents.save(project, document.getId(), document.getEntityVersion(), document.getDescription(),
+                apl("loan", topic));
+    }
+
+    /** A project with its folders, as people create it; the default one lost them to the cleanup of the test database. */
+    private void studioProject() {
+        PrincipalEntity owner = new PrincipalEntity();
+        owner.setIssuer("test");
+        owner.setSubjectId("owner-subject");
+        owner.setUsername("owner");
+        owner.setFirstSeenAt(Instant.now());
+        owner.setLastSeenAt(Instant.now());
+        principals.save(owner);
+        IdentityContext.set(new Identity(owner.getId(), "owner", List.of()));
+        project = projects.create(name, "Loans", "").getId();
+    }
+
+    private String onTheServer() throws Exception {
+        return git("show main:" + LOAN);
+    }
+
+    private String git(String command) throws Exception {
+        var run = GITEA.execInContainer("su", "git", "-c", "git -C /data/git/repositories/dev/" + name + ".git " + command);
+        assertThat(run.getExitCode()).as(run.getStderr()).isZero();
+        return run.getStdout().strip();
+    }
+
     private static void refusedByTheServer(Throwable refused) {
         assertThat(refused).isInstanceOfSatisfying(ApiException.class, exception ->
                 assertThat(exception.code()).isEqualTo(ApiErrorCode.GIT_REMOTE_FAILED));
@@ -165,19 +268,21 @@ class SelfHostedGitServerTest {
         var made = GITEA.execInContainer("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", file, "-f",
                 "/tmp/" + file);
         assertThat(made.getExitCode()).as(made.getStderr()).isZero();
-        if (register) {
-            api("POST", "/repos/dev/" + name + "/keys", json.writeValueAsString(Map.of("title", file, "read_only",
-                    true, "key", GITEA.execInContainer("cat", "/tmp/" + file + ".pub").getStdout().strip())));
-        }
+        if (register) register(file, true);
         return GITEA.execInContainer("cat", "/tmp/" + file).getStdout();
     }
 
+    private void register(String file, boolean readOnly) throws Exception {
+        api("POST", "/repos/dev/" + name + "/keys", json.writeValueAsString(Map.of("title", file, "read_only",
+                readOnly, "key", GITEA.execInContainer("cat", "/tmp/" + file + ".pub").getStdout().strip())));
+    }
+
     private LinkRequest https(AuthType type, String secret) {
-        return new LinkRequest(httpUrl(), "main", type, null, secret, null, null);
+        return new LinkRequest(httpUrl(), "main", type, null, secret, null, null, null);
     }
 
     private static LinkRequest ssh(String url, String key) {
-        return new LinkRequest(url, "main", AuthType.SSH_KEY, null, key, null, null);
+        return new LinkRequest(url, "main", AuthType.SSH_KEY, null, key, null, null, null);
     }
 
     private String httpUrl() {
@@ -196,9 +301,10 @@ class SelfHostedGitServerTest {
         HttpResponse<String> response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
                         "http://localhost:" + GITEA.getMappedPort(3000) + "/api/v1" + path))
                 .header("Authorization", "Basic " + basic).header("Content-Type", "application/json")
-                .method(method, HttpRequest.BodyPublishers.ofString(body)).build(),
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as(path + " " + response.body()).isBetween(200, 299);
-        return new ObjectMapper().readTree(response.body());
+        return response.body().isEmpty() ? null : new ObjectMapper().readTree(response.body());
     }
 }

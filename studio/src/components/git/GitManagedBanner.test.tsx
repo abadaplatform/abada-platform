@@ -4,7 +4,8 @@ import { buttons, click, render } from '@/test/render';
 import type { GitLink } from '@/api/gitLink';
 
 const sync = vi.fn(async (): Promise<GitLink> => ({ ...link, status: 'PENDING' }));
-vi.mock('@/api/gitLink', () => ({ GitLinkAPI: { sync } }));
+const resolve = vi.fn(async (): Promise<GitLink> => ({ ...link, mode: 'TWO_WAY', status: 'SYNCING' }));
+vi.mock('@/api/gitLink', () => ({ GitLinkAPI: { sync, resolve } }));
 const { GitManagedBanner } = await import('./GitManagedBanner');
 
 const link: GitLink = {
@@ -14,7 +15,7 @@ const link: GitLink = {
 const show = (value: GitLink, onChange = vi.fn(), onOpenSettings = vi.fn()) =>
   render(<GitManagedBanner projectId="p1" link={value} onChange={onChange} onOpenSettings={onOpenSettings} />);
 
-afterEach(() => { document.body.innerHTML = ''; sync.mockClear(); });
+afterEach(() => { document.body.innerHTML = ''; sync.mockClear(); resolve.mockClear(); localStorage.clear(); });
 
 describe('GitManagedBanner', () => {
   it('names the repository, the branch and the commit, with a link to it', () => {
@@ -56,5 +57,51 @@ describe('GitManagedBanner', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING' }));
     click(settings);
     expect(onOpenSettings).toHaveBeenCalled();
+  });
+});
+
+describe('GitManagedBanner of a two-way project', () => {
+  const twoWay: GitLink = { ...link, mode: 'TWO_WAY' };
+
+  it('always says that changes are committed, and explains it until it is understood', () => {
+    const container = show(twoWay);
+    expect(container.textContent).toContain('Your changes here are committed to main automatically');
+    expect(container.textContent).not.toContain('Read-only');
+    expect(container.querySelector('[role="note"]')!.textContent).toContain('goes live only when you deploy it');
+    click(buttons(container).find((item) => item.textContent === 'Understood')!);
+    expect(container.querySelector('[role="note"]')).toBeNull();
+    const again = show(twoWay);
+    expect(again.querySelector('[role="note"]')).toBeNull();
+    expect(again.textContent).toContain('committed to main automatically');
+  });
+
+  it('shows whose changes wait for a commit, and sends them at once', async () => {
+    const pending = { since: '2026-12-24T08:00:00Z', commitAt: '2026-12-24T08:00:30Z', editors: ['alice', 'bob'] };
+    const container = show({ ...twoWay, pending });
+    expect(container.querySelector('[role="status"]')!.textContent).toContain('Changes by alice and bob are not in Git yet');
+    await act(async () => { click(buttons(container).find((item) => item.textContent === 'Commit now')!); });
+    expect(sync).toHaveBeenCalledWith('p1');
+  });
+
+  it('tells a refused push from a refused commit', () => {
+    const container = show({ ...twoWay, status: 'FAILED', error: { kind: 'PUSH', message: 'protected branch', commit: 'abcdef0123' } });
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain('Git did not accept the changes made in Studio');
+    expect(container.textContent).toContain('protected branch');
+  });
+
+  it('asks for the version of every file in conflict before it synchronizes again', async () => {
+    const onChange = vi.fn();
+    const files = ['processes/loan.apl.yaml', 'resources/rates.csv'];
+    const container = show({ ...twoWay, status: 'CONFLICT', conflicts: files, error: { kind: 'CONFLICT', message: 'changed twice' } }, onChange);
+    expect(container.textContent).not.toContain('changed twice');
+    const keep = buttons(container).find((item) => item.textContent === 'Keep these versions')!;
+    const radios = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios).toHaveLength(4);
+    act(() => radios[0].click());
+    expect(keep.disabled).toBe(true);
+    act(() => radios[3].click());
+    await act(async () => { container.querySelector('form')!.requestSubmit(); });
+    expect(resolve).toHaveBeenCalledWith('p1', { [files[0]]: 'STUDIO', [files[1]]: 'GIT' });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ status: 'SYNCING' }));
   });
 });

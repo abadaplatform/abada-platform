@@ -3,6 +3,7 @@ package com.abada.engine.project;
 import com.abada.engine.api.ApiErrorCode;
 import com.abada.engine.api.ApiException;
 import com.abada.engine.persistence.entity.ProjectEntity;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity;
 import com.abada.engine.persistence.entity.ProjectMemberEntity;
 import com.abada.engine.persistence.entity.ProjectMemberEntity.Role;
 import com.abada.engine.persistence.repository.ProjectMemberRepository;
@@ -70,15 +71,27 @@ public class ProjectAccessService {
         return projectId != null && projectId.equals(GIT_SYNC_PROJECT.get());
     }
 
-    /** Whether the project follows a Git branch and is read-only outside of it (G3). */
-    public boolean isGitManaged(String projectId) {
-        return gitLinks != null && gitLinks.existsById(projectId);
+    /** A member changed the files of a project that sends its changes to Git (G4). */
+    public record ProjectEdited(String projectId, String username) {}
+
+    private org.springframework.context.ApplicationEventPublisher events;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEvents(org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
     }
 
-    /** {@link #requireActive} for a change to the project's files or a deployment: refused when Git manages them. */
+    /**
+     * {@link #requireActive} for a change to the project's files or a deployment: refused when only Git may change
+     * them, and announced when the change must reach the linked branch.
+     */
     public ProjectEntity requireEditable(String projectId, Role... roles) {
         ProjectEntity project = requireActive(projectId, roles);
-        requireNotGitManaged(projectId);
+        if (gitLinks == null || isGitSync(projectId)) return project;
+        gitLinks.findById(projectId).ifPresent(link -> {
+            if (link.getMode() == ProjectGitLinkEntity.Mode.READ_ONLY) throw gitManaged(link);
+            if (events != null) events.publishEvent(new ProjectEdited(projectId, identity().username()));
+        });
         return project;
     }
 
@@ -86,11 +99,15 @@ public class ProjectAccessService {
     public void requireNotGitManaged(String projectId) {
         if (gitLinks == null || isGitSync(projectId)) return;
         gitLinks.findById(projectId).ifPresent(link -> {
-            throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.GIT_MANAGED_PROJECT,
-                    "This project is managed by Git and read-only here. Change it on branch '" + link.getBranch()
-                            + "' of " + link.getRepository(),
-                    java.util.Map.of("repository", link.getRepository(), "branch", link.getBranch()));
+            throw gitManaged(link);
         });
+    }
+
+    private static ApiException gitManaged(ProjectGitLinkEntity link) {
+        return new ApiException(HttpStatus.CONFLICT, ApiErrorCode.GIT_MANAGED_PROJECT,
+                "This project is managed by Git. Change it on branch '" + link.getBranch() + "' of "
+                        + link.getRepository(),
+                java.util.Map.of("repository", link.getRepository(), "branch", link.getBranch()));
     }
 
     public Identity identity() {

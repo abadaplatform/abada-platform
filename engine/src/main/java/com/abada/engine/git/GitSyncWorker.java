@@ -7,6 +7,7 @@ import com.abada.engine.bpmn.compatibility.ValidationSeverity;
 import com.abada.engine.core.exception.ProcessEngineException;
 import com.abada.engine.lifecycle.WorkDrain;
 import com.abada.engine.persistence.entity.ProjectGitLinkEntity;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.ErrorKind;
 import com.abada.engine.persistence.repository.ProjectGitLinkRepository;
 import com.abada.engine.security.AesEncryption;
 import java.time.Duration;
@@ -42,11 +43,14 @@ public class GitSyncWorker {
     private static final int MAX_ERROR = 4000;
     private static final int MAX_ISSUES = 10;
 
-    public enum Outcome { UNCHANGED, APPLIED, REFUSED, UNREACHABLE, LOST }
+    /** SENT: changes made in Studio became a commit. CONFLICT: a file changed on both sides. */
+    public enum Outcome { UNCHANGED, APPLIED, SENT, REFUSED, CONFLICT, UNREACHABLE, LOST }
 
     private final ProjectGitLinkRepository links;
     private final GitRemoteClient remotes;
     private final GitCommitApplier applier;
+    private final GitStudioCommits studio;
+    private final GitProperties properties;
     private final AesEncryption encryption;
     private final TransactionTemplate transactions;
     private final WorkDrain drain;
@@ -55,11 +59,13 @@ public class GitSyncWorker {
     private final Semaphore slots = new Semaphore(CONCURRENT);
 
     public GitSyncWorker(ProjectGitLinkRepository links, GitRemoteClient remotes, GitCommitApplier applier,
-            AesEncryption encryption, TransactionTemplate transactions, WorkDrain drain,
+            GitStudioCommits studio, GitProperties properties, AesEncryption encryption, TransactionTemplate transactions, WorkDrain drain,
             @Value("${abada.git.sync.enabled:true}") boolean enabled) {
         this.links = links;
         this.remotes = remotes;
         this.applier = applier;
+        this.studio = studio;
+        this.properties = properties;
         this.encryption = encryption;
         this.transactions = transactions;
         this.drain = drain;
@@ -130,20 +136,38 @@ public class GitSyncWorker {
                     link.getSshHostKey());
             commit = remotes.head(remote).commit();
             if (commit.equals(link.getLastCommit())) {
-                finish(projectId, replica, GitSyncWorker::clearError);
-                return Outcome.UNCHANGED;
+                return send(link, replica, remote, commit, Outcome.UNCHANGED);
             }
-            if (commit.equals(link.getFailedCommit()) && !link.isRetryFailed()) {
+            // An edit in Studio may be what settles a refused commit or a conflict.
+            boolean editedSince = link.getEditedAt() != null && link.getLastErrorAt() != null
+                    && link.getEditedAt().isAfter(link.getLastErrorAt());
+            if (commit.equals(link.getFailedCommit()) && !link.isRetryFailed() && !editedSince) {
                 finish(projectId, replica, row -> row.setAttempts(0));
                 return Outcome.UNCHANGED;
             }
             GitRemoteClient.Checkout checkout = remotes.fetch(remote);
             commit = checkout.commit();
             GitCommitApplier.Applied applied = applier.apply(projectId, replica, checkout);
-            finish(projectId, replica, GitSyncWorker::clearError);
             log.info("git_commit_applied project={} commit={} deployed={} kept_rolled_back={}", projectId, commit,
                     applied.deployed().size(), applied.keptRolledBack().size());
-            return Outcome.APPLIED;
+            return send(link, replica, remote, commit, Outcome.APPLIED);
+        } catch (GitPushMovedException exception) {
+            // Somebody pushed in the meantime: read the branch again at once, then send on top of it.
+            finish(projectId, replica, row -> {
+                clearError(row);
+                row.setCheckRequested(true);
+            });
+            return Outcome.UNCHANGED;
+        } catch (GitConflictException exception) {
+            String head = commit;
+            finish(projectId, replica, row -> {
+                recordError(row, ErrorKind.CONFLICT, exception.getMessage());
+                row.setConflicts(GitSyncState.write(exception.conflicts()));
+                row.setFailedCommit(head);
+                row.setAttempts(0);
+            });
+            log.info("git_sync_conflict project={} commit={} files={}", projectId, head, exception.conflicts().size());
+            return Outcome.CONFLICT;
         } catch (GitCommitApplier.LeaseLostException exception) {
             log.info("git_sync_lease_lost project={}", projectId);
             return Outcome.LOST;
@@ -151,7 +175,8 @@ public class GitSyncWorker {
             String refused = commit;
             String message = describe(exception);
             finish(projectId, replica, row -> {
-                recordError(row, message);
+                recordError(row, ErrorKind.REFUSED, message);
+                row.setConflicts(null);
                 row.setFailedCommit(refused);
                 row.setAttempts(0);
             });
@@ -163,11 +188,41 @@ public class GitSyncWorker {
             String message = remote ? exception.getMessage()
                     : "The commit could not be applied because of an internal error; it will be tried again";
             finish(projectId, replica, row -> {
-                recordError(row, message);
+                recordError(row, ErrorKind.UNREACHABLE, message);
                 row.setAttempts(row.getAttempts() + 1);
             });
             return Outcome.UNREACHABLE;
         }
+    }
+
+    /** Sends what Studio changed, once the project holds {@code head}; {@code otherwise} when there is nothing to send. */
+    private Outcome send(ProjectGitLinkEntity link, String replica, GitRemoteClient.Remote remote, String head,
+            Outcome otherwise) {
+        String projectId = link.getProjectId();
+        GitStudioCommits.Outgoing outgoing = studio.outgoing(projectId, replica, link.isRetryFailed());
+        if (outgoing == null) {
+            // A push that failed stays visible until it succeeds or nothing is left to send.
+            finish(projectId, replica, row -> {
+                if (row.getLastErrorKind() != ErrorKind.PUSH || row.getEditedAt() == null) clearError(row);
+            });
+            return otherwise;
+        }
+        String commit;
+        try {
+            commit = remotes.push(remote, head, outgoing.writes(), outgoing.message(), outgoing.editors());
+        } catch (GitRemoteException exception) {
+            finish(projectId, replica, row -> {
+                recordError(row, ErrorKind.PUSH, exception.getMessage());
+                row.setFailedCommit(null);
+                row.setAttempts(row.getAttempts() + 1);
+            });
+            log.info("git_push_refused project={}", projectId);
+            return Outcome.UNREACHABLE;
+        }
+        studio.sent(projectId, replica, outgoing, commit);
+        finish(projectId, replica, GitSyncWorker::clearError);
+        log.info("git_commit_sent project={} commit={} files={}", projectId, commit, outgoing.writes().size());
+        return Outcome.SENT;
     }
 
     /** Ends the check if this replica still holds it, and plans the next one. */
@@ -185,7 +240,10 @@ public class GitSyncWorker {
                         if (row.getAttempts() > 1) {
                             seconds = Math.max(seconds, Math.min(3600, seconds << Math.min(row.getAttempts() - 1, 6)));
                         }
-                        row.setNextCheckAt(now.plusSeconds(seconds));
+                        Instant next = now.plusSeconds(seconds);
+                        Instant due = row.getAttempts() == 0 && row.getFailedCommit() == null
+                                ? properties.commitDue(row) : null;
+                        row.setNextCheckAt(due != null && due.isBefore(next) ? due : next);
                         row.setRetryFailed(false);
                     } else {
                         row.setNextCheckAt(now); // a push or a person asked while this check was running
@@ -197,11 +255,14 @@ public class GitSyncWorker {
     private static void clearError(ProjectGitLinkEntity row) {
         row.setLastError(null);
         row.setLastErrorAt(null);
+        row.setLastErrorKind(null);
+        row.setConflicts(null);
         row.setFailedCommit(null);
         row.setAttempts(0);
     }
 
-    private static void recordError(ProjectGitLinkEntity row, String message) {
+    private static void recordError(ProjectGitLinkEntity row, ErrorKind kind, String message) {
+        row.setLastErrorKind(kind);
         row.setLastError(message.length() > MAX_ERROR ? message.substring(0, MAX_ERROR) + "…" : message);
         row.setLastErrorAt(Instant.now());
     }

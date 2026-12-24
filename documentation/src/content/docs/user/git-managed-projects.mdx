@@ -1,19 +1,22 @@
 ---
-title: Manage a project from Git
-description: Link a project to a branch so each push is validated and deployed, with the project read-only in Studio.
+title: Synchronize a project with Git
+description: Link a project to a branch so that changes in Studio become commits and each push is validated and deployed.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Link a project to a branch of your repository and the branch becomes its
-source. Abada pulls each push, validates it, and deploys it with its commit.
-The project's files are read-only in Studio, so what runs is always what was
-reviewed in Git.
+Link a project to a branch of your repository, and Abada keeps the two the
+same. Each push is validated, then deployed with its commit. You choose where
+the project is changed:
+
+- **In Studio and in Git**: what you change in Studio is committed to the
+  branch automatically. It goes live when you deploy it.
+- **In Git only**: the project is read-only in Studio, so what runs is always
+  what was reviewed in Git.
 
 This is optional and per project: your other projects are edited in Studio as
 before. GitHub, GitLab, Gitea and Forgejo work the same way, hosted or on your
-own network without Internet access. Abada only reads the branch and never
-pushes to it.
+own network without Internet access.
 
 <Aside>
 To deploy to the default project from your own CI pipeline instead, with Studio
@@ -24,16 +27,20 @@ still editable, see [Deploy from Git with CI](/user/git-ci-deploy/).
 
 <Steps>
 
-1. Put the project in a repository, at its root. In Studio's explorer, **Export
-   project folder** gives a ZIP with the right layout: unpack it, commit it and
-   push it.
+1. Choose a repository for the project; one repository holds one project, at its
+   root. To change it in Studio and in Git, a new repository with only a README
+   is enough: Studio adds the project's files. For **In Git only**, the project
+   must already be there: **Export project folder** in Studio's explorer gives a
+   ZIP with the right layout to unpack, commit and push.
 
-2. Create a credential that can read the repository: an access token for an
-   `https://` address, or a read-only deploy key for an SSH address.
+2. Create a credential for that repository only: an access token for an
+   `https://` address, or a deploy key for an SSH address. It needs write access
+   for **In Studio and in Git**, and read access otherwise.
 
-3. In Studio, choose the project's name in the header, then the **Git** tab. Enter the repository, the
-   branch and the credential, and choose **Link project**. You must own the
-   project and have the right to deploy.
+3. In Studio, choose the project's name in the header, then the **Git** tab.
+   Choose where the project is changed, enter the repository, the branch and the
+   credential, and choose **Link project**. You must own the project and have
+   the right to deploy.
 
 4. For an SSH address, compare the server key fingerprint Studio shows with the
    one your Git server publishes.
@@ -44,15 +51,53 @@ still editable, see [Deploy from Git with CI](/user/git-ci-deploy/).
 
 </Steps>
 
-If Studio holds files that are missing from the branch or differ from it, the
-first synchronization stops and lists them, so nothing is lost by accident.
-Commit them, or save the link again with **Replace what Studio holds**.
+Nothing is lost by accident the first time. In both directions, files found on
+one side only are added to the other, and you choose the version to keep of each
+file that differs. With **In Git only**, the synchronization stops and lists the
+files that are missing from the branch or differ from it: commit them, or save
+the link again with **Replace what Studio holds with the branch**.
+
+## Change the project in Studio
+
+A banner on every page says that your changes are committed to the branch
+automatically. You edit as usual: processes, forms, files and folders.
+
+- **The commit is made for you** about 30 seconds after the last edit, and at
+  most 5 minutes after the first one, in the name of the people who edited.
+  **Commit now** in the banner does not wait.
+- **It goes live when you deploy it.** A commit from Studio deploys nothing. Use
+  **Deploy & Start** as in any project.
+- **A push made elsewhere** appears in Studio and is deployed. A process you
+  changed and have not deployed yet is left for you to deploy.
+
+<Aside>
+Everyone who uses the repository sees these commits. Another Abada linked to
+the same branch, for example in production, deploys them: give it a branch of
+its own, and merge into that branch when you are ready.
+</Aside>
+
+Studio rewrites the file of a process you edit, so comments you wrote by hand in
+that `.apl.yaml` file are not kept.
+
+### When the same file changed on both sides
+
+Synchronization stops and the banner lists the files. For each one, choose
+**Keep Studio** or **Keep Git**, then **Keep these versions**. Until then nothing
+is overwritten on either side. The version you give up in Git stays in the
+branch's history; copy the one in Studio first if you still need it.
+
+### When Git refuses the commit
+
+A protected branch, or a credential without write access, refuses it. The banner
+gives the server's reason, your changes stay in Studio, and Abada keeps trying.
+Allow the credential to push to the branch, or link a working branch and merge
+it through your usual review.
 
 ## What you see in Studio
 
 A banner on every page of the project names the repository, the branch and the
-commit in service. Diagrams, forms and files open as usual but cannot be
-changed, and **Deploy & Start** becomes **Start**.
+last commit. With **In Git only**, diagrams, forms and files open as usual but
+cannot be changed, and **Deploy & Start** becomes **Start**.
 
 | After a push | Result |
 | --- | --- |
@@ -65,7 +110,7 @@ changed, and **Deploy & Start** becomes **Start**.
 
 **Versions & rollback** in Operations still works. The banner then says that the
 process runs another version than the branch. Your rollback stays in place until
-a commit changes that process, so fix or revert the file in Git next.
+a commit changes that process, or you deploy it again, so fix the process next.
 
 ## Apply an Insight proposal
 
@@ -79,10 +124,10 @@ git apply insight-42.patch
 Commit it and merge it through your usual review. The proposal is marked as
 adopted when that commit is deployed.
 
-## Go back to editing in Studio
+## Stop the synchronization
 
-**Unlink from Git** keeps the project's files as they are and makes them
-editable again. Later pushes are no longer deployed.
+**Unlink from Git** keeps the project's files as they are and editable. Your
+changes are no longer committed, and later pushes are no longer deployed.
 
 ## For administrators
 
@@ -92,10 +137,13 @@ editable again. Later pushes are no longer deployed.
 | `ABADA_GIT_ALLOWED_SCHEMES` | `https,ssh` | Add `http` only for a server without TLS on a network you trust |
 | `ABADA_GIT_FETCH_TIMEOUT` | `2m` | Longest download |
 | `ABADA_GIT_MAX_DOWNLOAD_BYTES` | `268435456` | Largest download |
+| `ABADA_GIT_COMMIT_QUIET` | `30s` | How long nobody edits before Studio's changes are committed |
+| `ABADA_GIT_COMMIT_MAX_WAIT` | `5m` | The longest a change waits for its commit |
 
 <Aside type="caution">
-Whoever can push to the linked branch can deploy. Protect the branch and require
-reviews on it.
+Whoever can push to the linked branch can deploy. With **In Git only**, protect the
+branch and require reviews on it. In both directions, whoever may edit the project
+in Studio writes to the branch: use a credential limited to that repository.
 </Aside>
 
 Tokens, deploy keys and webhook secrets are encrypted with

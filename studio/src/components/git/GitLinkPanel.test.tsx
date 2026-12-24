@@ -29,7 +29,7 @@ describe('GitLinkPanel', () => {
     type(field(container, 'Access token'), 'glpat-secret');
     await act(async () => { container.querySelector('form')!.requestSubmit(); });
     expect(linkProject).toHaveBeenCalledWith('p1', {
-      repository: 'https://git.example.com/team/loans.git', branch: 'main', authType: 'HTTPS_TOKEN',
+      repository: 'https://git.example.com/team/loans.git', branch: 'main', mode: 'TWO_WAY', authType: 'HTTPS_TOKEN',
       secret: 'glpat-secret', pollIntervalSeconds: 300, replaceExisting: false,
     });
     expect(onChange.mock.calls[0][0].webhookSecret).toBeUndefined();
@@ -67,6 +67,29 @@ describe('GitLinkPanel', () => {
     expect(field(container, 'Private deploy key').tagName).toBe('TEXTAREA');
     expect(button(container, 'Save').disabled).toBe(true);
     expect(container.textContent).toContain('Replace what Studio holds');
+  });
+
+  it('needs a credential to change the branch from Studio, and none to read a public one', async () => {
+    const container = render(<GitLinkPanel projectId="p1" link={{ linked: false }} canManage onChange={vi.fn()} />);
+    type(field(container, 'Repository URL'), 'https://git.example.com/team/loans.git');
+    expect(field(container, 'Access').disabled).toBe(true);
+    expect(container.textContent).toContain('needs read and write access');
+    expect(container.textContent).toContain('you choose the version to keep of each file that differs');
+    act(() => container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
+    type(field(container, 'Access'), 'NONE');
+    await act(async () => { container.querySelector('form')!.requestSubmit(); });
+    expect(linkProject.mock.calls[0][1]).toMatchObject({ mode: 'READ_ONLY', authType: 'NONE' });
+  });
+
+  it('keeps the direction of a linked project, and warns that unlinking leaves changes unsent', async () => {
+    const pending = { since: '', commitAt: '', editors: ['alice'] };
+    const container = render(<GitLinkPanel projectId="p1" link={{ ...linked, mode: 'TWO_WAY', pending }} canManage onChange={vi.fn()} />);
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')!.checked).toBe(true);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await act(async () => { click(button(container, 'Unlink from Git')); });
+    expect(confirm.mock.calls[0][0]).toContain('including those not sent yet');
+    const readOnly = render(<GitLinkPanel projectId="p1" link={linked} canManage onChange={vi.fn()} />);
+    expect(readOnly.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].checked).toBe(true);
   });
 
   it('unlinks after confirmation, and only an owner sees the form', async () => {

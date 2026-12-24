@@ -112,6 +112,9 @@ abada:
     allowed-hosts: ${ABADA_GIT_ALLOWED_HOSTS:}
     fetch-timeout: ${ABADA_GIT_FETCH_TIMEOUT:2m}
     max-download-bytes: ${ABADA_GIT_MAX_DOWNLOAD_BYTES:268435456}
+    # Two-way projects: Studio's changes are committed after this long without an edit, and at most this long after the first.
+    commit-quiet: ${ABADA_GIT_COMMIT_QUIET:30s}
+    commit-max-wait: ${ABADA_GIT_COMMIT_MAX_WAIT:5m}
   identity:
     admin:
       url: ${ABADA_KEYCLOAK_URL:}

@@ -5,11 +5,11 @@ This is the only active roadmap. It replaces `roadmap-to-1.0.md`,
 `saas-roadmap.md`, which are kept for history in `docs/archive/`. Release publication gates in
 `1.0-rc-publication-gates.md` still apply to every candidate.
 
-Last reviewed: 2026-12-22. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
+Last reviewed: 2026-12-24. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
 (1.1.0 on 2026-10-14); M5 shipped as 1.2.0 (tagged 2026-11-12, published
 2026-11-22). The public launch is no longer on 1.2.0: it waits for **1.3.0, the
 launch release** (Git sync, Business Entities, Kubernetes; see below), planned
-for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, G4, B5 and
+for 2027-01-24, with the launch from 2027-01-25. N1, the SDK track, B5 and
 M7 C4–C8 follow the launch. M8 (hosted Abada Cloud, 2.0.0) follows M7.
 
 ## 1.3.0 — the launch release
@@ -21,14 +21,15 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 
 | Track | In 1.3.0 | After the launch |
 | --- | --- | --- |
-| Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects | G4 two-way sync and the VS Code extension |
+| Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects, G4 two-way sync between Studio and the branch (added 2026-12-24) | A local authoring tool (VS Code extension), pull requests from Studio |
 | Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
 | Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
-Migration numbers: B1 takes `V45`, B2 `V46`, G2 `V47` and G3 `V48`.
+Migration numbers: B1 takes `V45`, B2 `V46`, G2 `V47`, G3 `V48`
+and G4 `V49`.
 
 Progress on 2026-12-22: G1, G2, U0 (which joined the scope that day) and
 C1–C3 are merged on `dev`, with the engine side of B1 (export and import
@@ -40,8 +41,8 @@ each field in its provenance.
 | 12-07 → 12-13 | G1 | B1 engine side (`ENTITY_TYPE`, validation) | C1 |
 | 12-14 → 12-20 | G2 | B2 seal, hash chain, signature | C2 |
 | 12-21 → 12-27 | G1 merged (planned for 12-07) | B2 Studio entity view | C3 |
-| 12-28 → 01-03 | G3 | B1 graphical editor in Studio | — |
-| 01-04 → 01-10 | G3 | B3 | — |
+| 12-28 → 01-03 | G3, G4 | B1 graphical editor in Studio | — |
+| 01-04 → 01-10 | G3, G4 | B3 | — |
 | 01-11 → 01-17 | — | B4 | 1.3.0-rc.1 and gate report |
 | 01-18 → 01-24 | — | — | fixes, documentation, release notes, 1.3.0 published |
 
@@ -183,8 +184,8 @@ plays the event stream back at a human pace, always showing how far behind it is
 
 New features only (see the M5 scope freeze). Full specifications:
 [`m6-task-specs.md`](m6-task-specs.md). Planned on 2026-11-12. Since
-2026-12-06, G1–G3 ship in 1.3.0, the launch release (see above); N1 and G4
-follow the launch. Git sync (G1–G4) added on 2026-11-25: opt-in and additive,
+2026-12-06, G1–G3 ship in 1.3.0, the launch release (see above), joined by G4 on
+2026-12-24; N1 follows the launch. Git sync (G1–G4) added on 2026-11-25: opt-in and additive,
 it changes nothing for projects that do not use it. Target: create a project
 locally (for example in VS Code), import it into Studio, and keep the local
 copy and a Studio hosted anywhere in sync through Git.
@@ -193,7 +194,8 @@ copy and a Studio hosted anywhere in sync through Git.
 - [x] G1 Git sync, step 1 (opt-in): export a project as its Studio tree (`processes/*.apl.yaml`, `forms/*.json` from the Form Designer, `resources/`, `media/`, `agents/`, `tests/`) plus `abada.project.yaml`, and import it through the existing revisions; no secret exported; deterministic serialisation, byte-identical round trip; no schema change — [spec](m6-task-specs.md#g--git-sync-opt-in-additive)
 - [x] G2 Git sync, step 2: optional repository, ref and commit SHA recorded on each deployed definition version and shown in Studio and the audit; CI recipe for GitHub Actions and GitLab CI using `POST /v1/apl/validate`
 - [x] G3 Git sync, step 3: per-project Git-managed mode, off by default: pull from a linked branch (webhook or schedule), deploy with the SHA, that project read-only in Studio; E16 rollback kept with drift shown; any Git server, offline included
-- [ ] G4 Git sync, step 4 (after the launch): two-way sync between a local project and Studio: commit from Studio to a branch and open a pull or merge request; a local authoring tool (for example a VS Code extension) on the same layout
+- [x] G4 Git sync, step 4: two-way mode of a linked project: changes made in Studio are committed to the branch automatically, in the name of their editors, and deployed only by a person; pushes made elsewhere are deployed as in G3; conflicts shown file by file and never overwritten — [spec](m6-task-specs.md#g4--two-way-sync-between-studio-and-the-branch)
+- [ ] Local authoring tool (after the launch): for example a VS Code extension, on the same layout; pull or merge requests opened from Studio
 
 ## M7 — Cloud and Kubernetes native (after 1.2.0)
 

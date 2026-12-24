@@ -104,8 +104,13 @@ export default function App() {
     openProject, updateActiveWorkflow, recordHistory, replaceWorkflow, undo, redo, canUndo, canRedo,
     processesRootId, persistedProcessKeys,
     workspaceStatus, workspaceError, retryWorkspace,
-    gitLink, setGitLink, gitManaged
+    gitLink, setGitLink, gitManaged, overtakenEdits
   } = useProjectWorkspace(authenticated);
+
+  useEffect(() => {
+    if (!overtakenEdits.length) return;
+    showToast('warning', `A commit changed ${overtakenEdits.join(', ')} while you were editing. The version of the branch is shown; Undo brings your last edit back.`);
+  }, [overtakenEdits, showToast]);
 
   const {
     isSimulating, setIsSimulating, simulationLogs, setSimulationLogs,
@@ -219,7 +224,7 @@ export default function App() {
    */
   const handleApplyApl = (workflow: WorkflowFile, authoring?: { replaceWorkflowId?: string; asNew: boolean }) => {
     if (gitManaged) {
-      showToast('error', 'This project is managed by Git. Change its files in the repository.');
+      showToast('error', 'This project is read-only here. Change its files in the Git repository.');
       return activeWorkflowId;
     }
     const targetId = authoring?.replaceWorkflowId || activeWorkflowId;
@@ -259,7 +264,7 @@ export default function App() {
 
   const handleApplyDraft = (draft: WorkflowFile) => {
     if (!authoringWorkspace) return;
-    if (gitManaged) return void showToast('error', 'This project is managed by Git. Change its files in the repository.');
+    if (gitManaged) return void showToast('error', 'This project is read-only here. Change its files in the Git repository.');
     // A new draft gets its document id when it is first saved, possibly while the workspace was
     // open: the process to replace is then the one still open on the canvas.
     const opened = authoringWorkspace.replaceWorkflowId;
@@ -631,8 +636,8 @@ export default function App() {
         readOnlyInstance={isLiveReadOnly}
         gitManaged={gitManaged}
       />
-      {gitManaged && gitLink && activeProject && (
-        <GitManagedBanner projectId={activeProject.id} link={gitLink} onChange={setGitLink}
+      {gitLink?.linked && activeProject && (
+        <GitManagedBanner key={activeProject.id} projectId={activeProject.id} link={gitLink} onChange={setGitLink}
           onOpenSettings={() => { setProjectDialogTab('git'); setShowProjects(true); }} />
       )}
       <m.div key={currentView} variants={viewVariants} initial="initial" animate="enter"
@@ -907,7 +912,7 @@ export default function App() {
         )}
         {currentView === 'inbox' && <TaskInbox projectId={activeProject?.id} />}
         {currentView === 'administration' && <AdministrationView activeProject={activeProject} />}
-        {currentView === 'insight' && <InsightPanel projectId={activeProject?.id} gitManaged={gitManaged} />}
+        {currentView === 'insight' && <InsightPanel projectId={activeProject?.id} gitManaged={gitLink?.linked === true} />}
         {currentView === 'operations' && (
           <ProcessOperations
             projectId={activeProject?.id}
