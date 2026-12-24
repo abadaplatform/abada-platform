@@ -165,6 +165,15 @@ const tableToDmnConfig = (table: APLDecisionTableNode) => ({
   })),
 });
 
+/** What the canvas calls a step that has no name of its own. */
+const titleFromId = (id: string): string => id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** The name to save: nothing when it is the one the step gets anyway, so files without names stay as they are. */
+const savedName = (title: string | undefined, fallback: string): string | undefined => {
+  const name = title?.trim();
+  return name && name !== fallback ? name : undefined;
+};
+
 /**
  * Converts an APLDocument into the internal React Flow WorkflowFile model.
  */
@@ -184,7 +193,7 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
     const wNode: WorkflowNode = {
       id: aplNode.id,
       type: 'agent',
-      title: aplNode.id.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+      title: aplNode.name || titleFromId(aplNode.id),
       description: aplNode.description || '',
       x: aplNode.ui?.x || 0,
       y: aplNode.ui?.y || 0,
@@ -396,7 +405,7 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
           id: childId,
           type: 'event',
           subtype: child.type === 'message-catch' ? 'message' : child.type === 'timer' ? 'timer' : 'signal',
-          title: child.description || childId.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          title: child.name || child.description || titleFromId(childId),
           description: child.description || '',
           x: 0,
           y: 0,
@@ -480,6 +489,7 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
   wf.nodes.forEach(node => {
     const baseNode = {
       id: node.id,
+      name: savedName(node.title, titleFromId(node.id)),
       description: node.description || undefined,
       ui: { x: Math.round(node.x), y: Math.round(node.y) },
     };
@@ -574,16 +584,17 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
               const childNode = wf.nodes.find((n) => n.id === e.target);
               if (!childNode || childNode.type !== 'event') return undefined;
               const ref = childNode.catchEventConfig?.definitionRef || '';
+              const name = savedName(childNode.title, childNode.description || titleFromId(childNode.id));
               const next = getNextNode(childNode.id, childNode.type);
               if (!next) return undefined;
               if (childNode.subtype === 'message') {
-                return { type: 'message-catch', description: childNode.description || undefined, message: ref, next };
+                return { type: 'message-catch', name, description: childNode.description || undefined, message: ref, next };
               }
               if (childNode.subtype === 'timer') {
-                return { type: 'timer', description: childNode.description || undefined, duration: ref, next };
+                return { type: 'timer', name, description: childNode.description || undefined, duration: ref, next };
               }
               if (childNode.subtype === 'signal') {
-                return { type: 'signal', description: childNode.description || undefined, signal: ref, next };
+                return { type: 'signal', name, description: childNode.description || undefined, signal: ref, next };
               }
               return undefined;
             })

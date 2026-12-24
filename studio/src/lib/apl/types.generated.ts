@@ -44,6 +44,13 @@ export type APLNode =
  */
 export type NodeId = string;
 /**
+ * Short name of the step, shown on the canvas, in Operations and as the task name.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "nodeName".
+ */
+export type NodeName = string;
+/**
  * Model id; the served schema lists this engine's allowed models as an enum.
  *
  * This interface was referenced by `APLDocument`'s JSON-Schema
@@ -200,8 +207,9 @@ export interface APLFlow {
 export interface APLWebhookNode {
   id: NodeId;
   type: 'webhook';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -224,8 +232,9 @@ export interface UiPosition {
 export interface APLEndNode {
   id: NodeId;
   type: 'end';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: never;
@@ -238,8 +247,9 @@ export interface APLEndNode {
 export interface APLAgentNode {
   id: NodeId;
   type: 'agent';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -399,8 +409,9 @@ export interface Loop {
 export interface APLEngineTaskNode {
   id: NodeId;
   type: 'engine-task';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -420,8 +431,9 @@ export interface APLEngineTaskNode {
 export interface APLDecisionTableNode {
   id: NodeId;
   type: 'decision-table';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -466,8 +478,9 @@ export interface APLDecisionTableNode {
 export interface APLScriptNode {
   id: NodeId;
   type: 'script';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -486,8 +499,9 @@ export interface APLScriptNode {
 export interface APLApprovalGateNode {
   id: NodeId;
   type: 'approval-gate';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -539,8 +553,9 @@ export interface Outcomes {
 export interface APLHumanInputNode {
   id: NodeId;
   type: 'human-input';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -593,8 +608,9 @@ export interface APLHumanInputNode {
 export interface APLConditionNode {
   id: NodeId;
   type: 'condition';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: never;
@@ -624,8 +640,9 @@ export interface APLConditionNode {
 export interface APLInclusiveNode {
   id: NodeId;
   type: 'inclusive';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -655,8 +672,9 @@ export interface APLInclusiveNode {
 export interface APLParallelNode {
   id: NodeId;
   type: 'parallel';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -674,8 +692,9 @@ export interface APLParallelNode {
 export interface APLEventGatewayNode {
   id: NodeId;
   type: 'event-gateway';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: never;
@@ -692,6 +711,7 @@ export interface APLEventGatewayNode {
  */
 export interface APLEventGatewayChild {
   type: 'message-catch' | 'timer' | 'signal';
+  name?: NodeName;
   description?: string;
   message?: string;
   duration?: IsoDuration;
@@ -705,8 +725,9 @@ export interface APLEventGatewayChild {
 export interface APLMessageCatchNode {
   id: NodeId;
   type: 'message-catch';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -721,8 +742,9 @@ export interface APLMessageCatchNode {
 export interface APLTimerNode {
   id: NodeId;
   type: 'timer';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -737,8 +759,9 @@ export interface APLTimerNode {
 export interface APLSignalNode {
   id: NodeId;
   type: 'signal';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next?: NodeRef;
@@ -755,8 +778,9 @@ export interface APLSignalNode {
 export interface APLCallProcessNode {
   id: NodeId;
   type: 'call-process';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next: NodeRef;
@@ -794,8 +818,9 @@ export interface APLCallProcessNode {
 export interface APLForEachNode {
   id: NodeId;
   type: 'for-each';
+  name?: NodeName;
   /**
-   * Human-readable node label.
+   * What the step is for; also its name when `name` is left out.
    */
   description?: string;
   next: NodeRef;

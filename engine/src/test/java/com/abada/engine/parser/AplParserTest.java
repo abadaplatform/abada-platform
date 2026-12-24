@@ -83,6 +83,34 @@ class AplParserTest {
     }
 
     @Test
+    void aStepIsCalledByItsNameAndByItsDescriptionWithoutOne() {
+        ParsedProcessDefinition definition = parser.parseDetailed(standardFlow(
+                "    - id: route\n      type: human-input\n      name: Check the file\n"
+                        + "      description: Compare it with the bank statement\n      assignees: [desk]\n      next: second\n"
+                        + "    - id: second\n      type: human-input\n      description: Second look\n"
+                        + "      assignees: [desk]\n      next: wait\n"
+                        + "    - id: wait\n      type: event-gateway\n      events:\n"
+                        + "        - { type: message-catch, name: Answered, description: The client wrote, message: answer, next: end }\n"
+                        + "        - { type: timer, description: Too late, duration: PT1H, next: end }\n")
+                .getBytes(StandardCharsets.UTF_8)).definition();
+
+        assertThat(definition.getUserTasks().get("route").getName()).isEqualTo("Check the file");
+        assertThat(definition.getUserTasks().get("second").getName()).isEqualTo("Second look");
+        assertThat(definition.getEvents().get("wait_e0").name()).isEqualTo("Answered");
+        assertThat(definition.getEvents().get("wait_e1").name()).isEqualTo("Too late");
+    }
+
+    @Test
+    void anEmptyStepNameCountsAsNoneAndATooLongOneIsRefused() {
+        String step = "    - id: route\n      type: human-input\n      name: '%s'\n      description: Review\n"
+                + "      assignees: [desk]\n      next: end\n";
+        assertThat(parser.parseDetailed(standardFlow(step.formatted(" ")).getBytes(StandardCharsets.UTF_8))
+                .definition().getUserTasks().get("route").getName()).isEqualTo("Review");
+        assertThatThrownBy(() -> parser.parseDetailed(standardFlow(step.formatted("x".repeat(256)))
+                .getBytes(StandardCharsets.UTF_8))).hasMessageContaining("at most 255 characters");
+    }
+
+    @Test
     void explicitElseRuleWinsOverTheLastRule() {
         ParsedProcessDefinition definition = parser.parseDetailed(standardFlow(
                 "    - id: route\n"

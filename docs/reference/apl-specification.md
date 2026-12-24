@@ -130,15 +130,19 @@ Every node in `flow.nodes` is a mapping with the following common keys:
 ```yaml
 - id: <string>          # required — unique within the document; becomes the BPMN element id
   type: <APLNodeType>   # required — see §3
-  description: <string> # optional — becomes the BPMN element name
+  name: <string>        # optional — short name (1–255 characters), since 1.3.0
+  description: <string> # optional — what the step is for
   next: <nodeId>        # optional — linear successor (forbidden on `condition`)
   ui: { x: <int>, y: <int> }  # optional — layout hint for Studio rendering
 ```
 
 - `id` must be unique and is used as the BPMN element id verbatim.
-- `description` becomes the BPMN `name` attribute. **Important:** for
-  `approval-gate` the description is what the engine shows as the task name —
-  the Studio Run panel matches tasks against it.
+- `name` is what people see: on the Studio canvas, in Operations and, for
+  `human-input` and `approval-gate`, as the task name. It becomes the BPMN
+  `name` attribute. Without it, `description` is used in its place, as before
+  1.3.0, and the canvas shows the `id`. An event of an `event-gateway` takes
+  the same two keys. An engine older than 1.3.0 ignores
+  `name`, with a schema warning.
 - `next` wires the linear sequence flow (`sourceRef → targetRef`). `condition`
   and `parallel` nodes must **not** set `next` together with their
   branching key (`rules` / `branches`); see §3.4 and §3.8.

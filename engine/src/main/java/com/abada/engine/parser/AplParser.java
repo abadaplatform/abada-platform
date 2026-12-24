@@ -112,6 +112,8 @@ public final class AplParser {
              "approval-gate", "condition", "inclusive", "parallel", "event-gateway",
              "message-catch", "timer", "signal", "human-input", "call-process", "for-each");
 
+    /** The task name column. */
+    private static final int MAX_STEP_NAME_LENGTH = 255;
     private static final String APL_VALIDATION_CODE = "ABADA-APL-VALIDATION-001";
 
     private final YAMLMapper yamlMapper = new YAMLMapper();
@@ -347,8 +349,8 @@ public final class AplParser {
             String nodeId = compiled.getKey();
             JsonNode node = compiled.getValue();
             String type = node.path("type").asText();
-            String nodeName = node.hasNonNull("description") ? node.path("description").asText() : null;
             try {
+                String nodeName = stepName(node);
                 switch (type) {
                     case "webhook" -> { /* start; routed via `next` */ }
                     case "end" -> {
@@ -574,7 +576,7 @@ public final class AplParser {
                                         throw validation("events", "event-gateway '" + nodeId
                                                 + "' declares duplicate competing message '" + message + "'");
                                     }
-                                    yield new EventMeta(childId, child.path("description").asText(null),
+                                    yield new EventMeta(childId, stepName(child),
                                             EventMeta.EventType.MESSAGE, message);
                                 }
                                 case "timer" -> {
@@ -589,7 +591,7 @@ public final class AplParser {
                                         throw validation("events", "event-gateway '" + nodeId
                                                 + "' timer event declares invalid ISO-8601 duration '" + duration + "'");
                                     }
-                                    yield new EventMeta(childId, child.path("description").asText(null),
+                                    yield new EventMeta(childId, stepName(child),
                                             EventMeta.EventType.TIMER, duration);
                                 }
                                 case "signal" -> {
@@ -602,7 +604,7 @@ public final class AplParser {
                                         throw validation("events", "event-gateway '" + nodeId
                                                 + "' declares duplicate competing signal '" + signal + "'");
                                     }
-                                    yield new EventMeta(childId, child.path("description").asText(null),
+                                    yield new EventMeta(childId, stepName(child),
                                             EventMeta.EventType.SIGNAL, signal);
                                 }
                                 default -> throw validation("events", "event-gateway '" + nodeId
@@ -1008,6 +1010,15 @@ public final class AplParser {
                     + "' requires 'results': the variable that receives the list of results");
         }
         return new ForEachMeta(nodeId, items, itemInput, maxItems.asInt(), parallel, results);
+    }
+
+    /** The step's {@code name}, or its description, which named it before {@code name} existed. */
+    private static String stepName(JsonNode node) {
+        String name = node.path("name").asText("").strip();
+        if (name.length() > MAX_STEP_NAME_LENGTH) {
+            throw validation("name", "a step name has at most " + MAX_STEP_NAME_LENGTH + " characters");
+        }
+        return name.isEmpty() ? node.path("description").asText(null) : name;
     }
 
     /**
