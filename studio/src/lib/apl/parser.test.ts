@@ -832,3 +832,48 @@ describe('APL round trip: files as agent input (S15)', () => {
     expect(stringifyAPLYaml(workflowToAPL(workflow))).toContain('bordereau: bordereau_scan');
   });
 });
+
+describe('step names', () => {
+  const source = `version: abada.io/v1
+metadata:
+  key: loan
+  name: Loan
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: wait
+    - id: wait
+      type: event-gateway
+      events:
+        - type: timer
+          description: Too late
+          duration: PT1H
+          next: end
+        - type: signal
+          name: Stopped
+          signal: stop
+          next: end
+    - id: end
+      type: end
+`;
+  const reopen = (workflow: ReturnType<typeof aplToWorkflow>) =>
+    aplToWorkflow(parseAPLYaml(stringifyAPLYaml(workflowToAPL(workflow))));
+
+  it('keeps a name given in the inspector when the process is saved and opened again', () => {
+    const workflow = aplToWorkflow(parseAPLYaml(source));
+    workflow.nodes = workflow.nodes.map((node) =>
+      node.id === 'start' ? { ...node, title: 'Request received' }
+        : node.id === 'wait_e0' ? { ...node, title: 'Deadline' } : node);
+    const titles = Object.fromEntries(reopen(workflow).nodes.map((node) => [node.id, node.title]));
+    expect(titles).toEqual({ start: 'Request received', wait: 'Wait', wait_e0: 'Deadline', wait_e1: 'Stopped', end: 'End' });
+  });
+
+  it('writes no name for a step that has none, or whose name was cleared', () => {
+    const workflow = aplToWorkflow(parseAPLYaml(source));
+    expect(stringifyAPLYaml(workflowToAPL(workflow)).match(/name:/g)).toHaveLength(2);
+    workflow.nodes = workflow.nodes.map((node) => (node.id === 'start' ? { ...node, title: '  ' } : node));
+    expect(reopen(workflow).nodes.find((node) => node.id === 'start')!.title).toBe('Start');
+  });
+});

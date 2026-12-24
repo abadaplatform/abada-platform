@@ -165,8 +165,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
         <SectionScope.Provider value={kind}>
           <div className="space-y-3 p-4">
             <div className="space-y-3">
-              <Field label="Name" htmlFor="node-title" help="Shown on the canvas and in Operations.">
-                <input id="node-title" value={selectedNode.title} className={INPUT}
+              <Field label="Name" apl="name" htmlFor="node-title" help="Shown on the canvas and in Operations.">
+                <input id="node-title" maxLength={255} value={selectedNode.title} className={INPUT}
                   onChange={(e) => onUpdateNode({ ...selectedNode, title: e.target.value })} />
               </Field>
               <Field label="Description" apl="description" htmlFor="node-description" issues={issuesAt(issues, 'description')}>

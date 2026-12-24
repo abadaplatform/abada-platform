@@ -83,7 +83,8 @@ All 14 node types share these base fields:
 | --- | --- | --- | --- |
 | `id` | string | yes | Unique name of the node inside the process. Becomes the BPMN element id. Letters, numbers and underscores are safe. |
 | `type` | string | yes | The node kind (one of the left column of §2). |
-| `description` | string | no | A human-readable name for the node. Becomes the BPMN element `name`. **For an approval gate this is the task name people see.** |
+| `name` | string | no | Short name of the step (1–255 characters), shown on the canvas, in Operations and **as the task name people see**. Becomes the BPMN element `name`. Since 1.3.0. |
+| `description` | string | no | What the step is for. Used as the name when `name` is left out. |
 | `next` | nodeId | depends | The id of the node that runs next. Required on linear nodes; forbidden on branching nodes (`condition`, `event-gateway`, and `parallel`/`inclusive` forks). |
 | `ui` | `{ x, y }` | no | Canvas layout hint (where Studio draws the node). Ignored by the engine. |
 | `loop` | `{ max_iterations, on_exhausted? }` | when a cycle returns here | Bound of the loop that returns to this node: it may run at most `max_iterations` (1–1000) times per pass; past that the token goes to `on_exhausted`, or an incident is opened. The current count is the variable `<id>_iteration`. Not allowed on `webhook` and `end`; see the APL specification §2.3. |
@@ -399,7 +400,7 @@ separate, allow-listed mechanism (`ABADA_DELEGATES_ALLOWED_CLASSES`).
 
 **What it does.** A human review step. The engine creates a task that a person
 (or the listed groups) must complete before the flow continues. The task name
-people see is the node's `description`.
+people see is the node's `name`, or its `description` without one.
 
 **When to use it.** Any step that requires human judgment, sign-off or data
 entry: approving a loan, reviewing a claim, filling in a missing field.

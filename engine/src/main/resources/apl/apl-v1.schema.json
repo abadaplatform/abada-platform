@@ -119,6 +119,12 @@
       "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
       "minLength": 1
     },
+    "nodeName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Short name of the step, shown on the canvas, in Operations and as the task name."
+    },
     "nodeRef": {
       "type": "string",
       "minLength": 1,
@@ -292,9 +298,12 @@
         "type": {
           "const": "webhook"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -320,9 +329,12 @@
         "type": {
           "const": "end"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": false,
         "ui": {
@@ -345,9 +357,12 @@
         "type": {
           "const": "agent"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -596,9 +611,12 @@
         "type": {
           "const": "engine-task"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -639,9 +657,12 @@
         "type": {
           "const": "call-process"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -716,9 +737,12 @@
         "type": {
           "const": "for-each"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -823,9 +847,12 @@
         "type": {
           "const": "decision-table"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -943,9 +970,12 @@
         "type": {
           "const": "script"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -984,9 +1014,12 @@
         "type": {
           "const": "approval-gate"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1057,9 +1090,12 @@
         "type": {
           "const": "human-input"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1148,9 +1184,12 @@
         "type": {
           "const": "condition"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": false,
         "rules": {
@@ -1202,9 +1241,12 @@
         "type": {
           "const": "inclusive"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1257,9 +1299,12 @@
         "type": {
           "const": "parallel"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1296,9 +1341,12 @@
         "type": {
           "const": "event-gateway"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": false,
         "events": {
@@ -1338,6 +1386,9 @@
             "signal"
           ]
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string"
         },
@@ -1367,9 +1418,12 @@
         "type": {
           "const": "message-catch"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1402,9 +1456,12 @@
         "type": {
           "const": "timer"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
@@ -1436,9 +1493,12 @@
         "type": {
           "const": "signal"
         },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
         "description": {
           "type": "string",
-          "description": "Human-readable node label."
+          "description": "What the step is for; also its name when `name` is left out."
         },
         "next": {
           "$ref": "#/$defs/nodeRef"
