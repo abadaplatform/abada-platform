@@ -1,5 +1,6 @@
-# kind cluster for values-dev.yaml: ingress-nginx on host ports 80 and 443,
-# so http://abada.localhost reaches the chart's Ingress.
+# kind cluster for values-dev.yaml: ingress-nginx on host port 80, so
+# http://abada.localhost reaches the chart's Ingress. The development profile
+# has no TLS, so port 443 stays free for whatever the host runs there.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
@@ -13,7 +14,4 @@ nodes:
     extraPortMappings:
       - containerPort: 80
         hostPort: 80
-        protocol: TCP
-      - containerPort: 443
-        hostPort: 443
         protocol: TCP
