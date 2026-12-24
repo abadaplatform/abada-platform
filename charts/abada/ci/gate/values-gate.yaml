@@ -1,0 +1,28 @@
+# On top of values-dev.yaml, for the gate scenarios (M7 C3): three engine and
+# three worker replicas, room for 50 agent tasks at once, a short task lock so
+# that heartbeats cross the disruption, and the in-cluster scripted model.
+engine:
+  replicas: 3
+  resources:
+    requests:
+      cpu: 150m
+      memory: 512Mi
+  env:
+    ABADA_JOBS_POLL_INTERVAL_MS: "1000"
+    ABADA_JOBS_INITIAL_DELAY_MS: "1000"
+
+agentWorker:
+  replicas: 3
+  maxTasks: 20
+  lockDurationMs: 15000
+
+networkPolicy:
+  egress:
+    extraRules:
+      - ports:
+          - protocol: TCP
+            port: 8000
+        to:
+          - podSelector:
+              matchLabels:
+                app: mock-llm

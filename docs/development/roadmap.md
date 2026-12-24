@@ -30,10 +30,10 @@ The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
 Migration numbers: B1 takes `V45`, B2 `V46` and G2 `V47`.
 
-Progress on 2026-12-22: G1, G2, C1 and C2 are merged on `dev`, with the engine
-side of B1 (export and import included) and B2 (read and verify API included).
-The Studio entity view (B2) is in an open pull request. U0 joined the scope on
-2026-12-22.
+Progress on 2026-12-22: G1, G2, U0 (which joined the scope that day) and
+C1–C3 are merged on `dev`, with the engine side of B1 (export and import
+included) and B2 with its Studio entity view, except the node and actor of
+each field in its provenance.
 
 | Week (2026–2027) | Git sync | Business Entities | Kubernetes |
 | --- | --- | --- | --- |
@@ -210,7 +210,7 @@ unchanged next to the new Kubernetes gate.
 
 - [x] C1 Helm chart (`charts/abada`, OCI on ghcr): engine, Studio and agent worker; autoscaling and disruption budgets; Ingress or Gateway API; NetworkPolicy; non-root and read-only root filesystem; `existingSecret` for every credential; external PostgreSQL and OIDC required; RustFS or an S3-compatible endpoint for files; values profiles for on-premises, GKE and EKS; replaces `k8s/base`
 - [x] C2 Engine on Kubernetes: leases released and in-flight commands finished on SIGTERM; Flyway run by a Helm pre-install/pre-upgrade Job, engine pods validate only; no dependency on local `/app/data`; every `@Scheduled` job proven safe with N replicas (model discovery and price catalog included); Studio runtime configuration from environment (the pod-kill and rolling-upgrade scenarios with work in flight run in the C3 gate)
-- [ ] C3 Kubernetes gate in CI: chart lint and schema check, install on kind, the release end-to-end test against it, pod-kill and rolling-upgrade scenarios with no duplicate state transition
+- [x] C3 Kubernetes gate in CI: chart lint and schema check, install on kind, the release end-to-end test against it, pod-kill and rolling-upgrade scenarios with no duplicate state transition (from the second chart release on, the rolling upgrade must start from the previous published chart; see [`m7-task-specs.md`](m7-task-specs.md))
 - [ ] C4 Cloud object stores: AWS S3 and GCP Cloud Storage behind the existing `ObjectStore` interface, with server-side encryption and workload identity; RustFS stays the default and the only store in Compose
 - [ ] C5 Managed PostgreSQL: Cloud SQL and Amazon RDS certified; lease acquisition (`SKIP LOCKED`, advisory locks) tested behind PgBouncer in transaction mode or the limitation documented; optional IAM database authentication
 - [ ] C6 Identity and secrets: OIDC certified with Microsoft Entra ID, Amazon Cognito and Google Identity Platform (Keycloak stays the reference); External Secrets Operator supported; no secret in chart values
@@ -292,7 +292,7 @@ an entity at start or mid-run, to read a pinned version or to change it.
 
 - [x] B0 Decision: ADR-004, task specifications, roadmap entry
 - [ ] B1 Entity Types: `ENTITY_TYPE` project resource, validation, graphical Studio editor like the Form Designer with the YAML side by side or behind a switch, Git sync export and import (done: resource kind, schema, rules, validation, export and import; the graphical editor is still open; see [`entity-types.md`](../reference/entity-types.md))
-- [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view (engine side done: tables, mapping checks, sealing, signature, API; see [`business-entities.md`](../reference/business-entities.md); the Studio view is still open)
+- [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view (engine side done: tables, mapping checks, sealing, signature, API; see [`business-entities.md`](../reference/business-entities.md); the Studio entity view is done; still open: the node and actor that wrote each field, in the provenance)
 - [ ] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version
 - [ ] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check
 - [ ] B5 Compliance: per-entity keys and crypto-shredding for personal data, retention and legal hold, evidence export and offline verifier
@@ -301,7 +301,7 @@ an entity at start or mid-run, to read a pinned version or to change it.
 
 Added on 2026-12-22.
 
-- [ ] U0 Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sends today
+- [x] U0 Requests adapted to each model: `temperature`, `max_tokens` and `response_format` sent only in the form the model accepts, in the agent worker and in the engine's own model client (replay, Insight, connection test); a test per provider. Reason: according to the providers' documentation and public reports, recent Claude and GPT-5 models refuse the parameters Abada sent until then
 
 ## Parallel track — design partners
 

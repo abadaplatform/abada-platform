@@ -11,8 +11,9 @@ images as the Docker Compose distribution, which stays the certified
 topology.
 
 <Aside type="caution">
-The chart is implemented and checked in CI, but not yet certified. Its
-release gate and the cloud reference cluster follow in the 1.3 line; see the
+The chart is implemented and passes its release gate on a kind cluster in CI
+(end-to-end test, pod deletion and rolling upgrade with work in flight), but
+it is not yet certified: that needs a cloud reference cluster. See the
 [deployment support matrix](https://github.com/abadaplatform/abada-platform/blob/main/docs/reference/deployment-support.md).
 </Aside>
 

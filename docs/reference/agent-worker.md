@@ -171,9 +171,16 @@ bounded conversation instead of a single call:
   lock every third of `ABADA_AGENT_LOCK_DURATION_MS` (default 120000), so a
   slow model call never lets the lock expire. If a lock extension is refused
   (another worker re-acquired the task), the worker abandons the task and
-  reports nothing. A descriptor `timeout_ms` above `ABADA_AGENT_MAX_TIMEOUT_MS`
+  reports nothing. A request lost in transit (no answer, or HTTP 502, 503 or
+  504, as when an engine replica is replaced) is not a refusal: the extension
+  is repeated while the lock can still be held, and reports, journal steps,
+  tool credentials and file downloads are repeated for up to a third of the
+  lock duration, at most 30 seconds. Reports carry the same idempotency key, so
+  the engine applies them once and the model is not called again. A descriptor `timeout_ms` above `ABADA_AGENT_MAX_TIMEOUT_MS`
   (default 120000) is clamped to it. On shutdown the worker stops fetching and
-  waits up to 30 seconds for in-flight tasks.
+  waits for in-flight tasks for up to `ABADA_AGENT_MAX_TIMEOUT_MS` plus 10
+  seconds, or until the orchestrator's grace period ends (150 seconds in the
+  Helm chart, 10 seconds by default with Compose).
 - Startup registration (`PUT /v1/workers/me`, and the OIDC token request it
   triggers) retries transient failures, so a worker that starts before the
   engine or identity provider is ready (for example after a host reboot, when
