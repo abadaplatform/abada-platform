@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  */
 final class ModelParameters {
     private static final Pattern CLAUDE_VERSION = Pattern.compile("claude-(?:[a-z]+-)?(\\d{1,2})(?:[-.](\\d{1,2}))?(?!\\d)");
-    private static final Pattern OPENAI_REASONING = Pattern.compile("(?:o\\d|gpt-5)(?:[-.].*)?");
+    private static final Pattern OPENAI_REASONING = Pattern.compile("(?:o\\d|gpt-(?:[5-9]|1\\d))(?:[-.].*)?");
 
     private ModelParameters() {}
 

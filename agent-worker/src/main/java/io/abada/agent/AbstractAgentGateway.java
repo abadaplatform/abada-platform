@@ -186,6 +186,7 @@ public abstract class AbstractAgentGateway implements AgentGateway {
                 functions.add(Map.of("type", "function", "function", function));
             }
             body.put("tools", functions);
+            if (ModelParameters.toolsNeedNoReasoning(provider(), model)) body.put("reasoning_effort", "none");
         } else if (work.outputSchema() != null && !work.outputSchema().isEmpty()) {
             Object format = config.structuredOutput().responseFormat(work.outputSchema());
             if (format != null && ModelParameters.acceptsResponseFormat(provider())) {
@@ -197,10 +198,12 @@ public abstract class AbstractAgentGateway implements AgentGateway {
         }
         int maxTokens = work.maxTokens() == null ? 2048 : work.maxTokens();
         body.put(ModelParameters.tokenLimitField(provider(), model), maxTokens);
+        boolean openRouter = OpenRouterDataCollection.isOpenRouter(provider(), targetUri);
+        if (openRouter) config.openRouterDataCollection().apply(body);
 
         HttpResponse<String> response = post(targetUri, apiKey, timeoutMs, body);
         // A model newer than the rules above, or one behind a custom name: a refused request ran nothing, so it is
-        // sent again without the parameter the provider names. Each pass removes one, so this ends.
+        // sent again with the parameter the provider names left out or changed. Each is changed once, so this ends.
         while (response.statusCode() == 400
                 && ModelParameters.dropRefused(body, extractErrorDetail(response.body()))) {
             response = post(targetUri, apiKey, timeoutMs, body);
@@ -212,7 +215,8 @@ public abstract class AbstractAgentGateway implements AgentGateway {
             if (status == 401 || status == 403 || rejectsKey(status, detail)) {
                 throw new AgentAuthenticationException(provider() + " API authentication failed: Invalid or expired API key (HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + ")");
             } else if (status == 404) {
-                throw new AgentModelNotFoundException(provider() + " model or endpoint not found: '" + model + "' (HTTP 404" + (detail.isBlank() ? "" : ": " + detail) + ")");
+                throw new AgentModelNotFoundException(provider() + " model or endpoint not found: '" + model + "' (HTTP 404" + (detail.isBlank() ? "" : ": " + detail) + ")"
+                        + (openRouter ? config.openRouterDataCollection().notFoundHint() : ""));
             } else if (status == 429) {
                 throw new AgentQuotaExceededException(provider() + " quota or rate limit exceeded (HTTP 429" + (detail.isBlank() ? "" : ": " + detail) + ")",
                         retryAfter(response.headers().firstValue("Retry-After").orElse(null), java.time.Instant.now()));

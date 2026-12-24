@@ -1,21 +1,52 @@
 #!/usr/bin/env bash
+# The release end-to-end test: authenticated deploy, start, engine restart with
+# an open task, claim and completion. It runs against the Compose development
+# stack by default, and against a Helm release on Kubernetes (M7 C3) with
+# ABADA_SMOKE_TARGET=kubernetes, ABADA_NAMESPACE, ABADA_RELEASE and the two URLs.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 API_URL="${ABADA_SMOKE_API_URL:-http://api.localhost/api}"
 OIDC_URL="${ABADA_SMOKE_OIDC_URL:-http://keycloak.localhost}"
+TARGET="${ABADA_SMOKE_TARGET:-compose}"
+NAMESPACE="${ABADA_NAMESPACE:-abada}"
+ENGINE_DEPLOYMENT="deployment/${ABADA_RELEASE:-abada}-engine"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
+# Assertions are silent jq filters: name the one that failed.
+set -E
+trap 'echo "Error: smoke test failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || { echo "Error: required command '$1' is unavailable" >&2; exit 69; }
 }
 
 require_command curl
-require_command docker
 require_command jq
+case "$TARGET" in
+  compose) require_command docker ;;
+  kubernetes) require_command kubectl ;;
+  *) echo "Error: ABADA_SMOKE_TARGET must be compose or kubernetes" >&2; exit 64 ;;
+esac
 
 COMPOSE=(docker compose --env-file "$ROOT_DIR/release/.env.dev.example" -f "$ROOT_DIR/compose.yaml" -f "$ROOT_DIR/compose.dev.yaml")
+
+restart_engine() {
+  if [[ "$TARGET" == kubernetes ]]; then
+    kubectl -n "$NAMESPACE" rollout restart "$ENGINE_DEPLOYMENT"
+    kubectl -n "$NAMESPACE" rollout status "$ENGINE_DEPLOYMENT" --timeout=600s
+  else
+    "${COMPOSE[@]}" restart abada-engine
+  fi
+}
+
+engine_logs() {
+  if [[ "$TARGET" == kubernetes ]]; then
+    kubectl -n "$NAMESPACE" logs -l app.kubernetes.io/component=engine --tail=-1
+  else
+    "${COMPOSE[@]}" logs --no-color abada-engine
+  fi
+}
 
 wait_for_health() {
   local attempts=0
@@ -30,7 +61,11 @@ wait_for_health() {
   jq -e '.status == "UP"' "$TMP_DIR/health.json" >/dev/null
 }
 
-"${COMPOSE[@]}" config --services >"$TMP_DIR/services"
+if [[ "$TARGET" == kubernetes ]]; then
+  kubectl -n "$NAMESPACE" get deployments,statefulsets,daemonsets -o name | sed 's|.*/||' >"$TMP_DIR/services"
+else
+  "${COMPOSE[@]}" config --services >"$TMP_DIR/services"
+fi
 if grep -Eq '^(otel-collector|grafana|prometheus|jaeger-volume-init|jaeger|loki|alloy|telemetry-health)$' "$TMP_DIR/services"; then
   echo "Error: telemetry services are present in the telemetry-disabled profile" >&2
   exit 1
@@ -71,7 +106,7 @@ curl --fail --silent --show-error \
   "$API_URL/v1/tasks?status=AVAILABLE&size=100" >"$TMP_DIR/tasks-before-restart.json"
 TASK_ID="$(jq -er --arg instance "$INSTANCE_ID" '[.[] | select(.processInstanceId == $instance)][0].id' "$TMP_DIR/tasks-before-restart.json")"
 
-"${COMPOSE[@]}" restart abada-engine >/dev/null
+restart_engine >/dev/null
 wait_for_health
 
 curl --fail --silent --show-error \
@@ -100,9 +135,10 @@ curl --fail --silent --show-error \
   "$API_URL/v1/processes/instances/$INSTANCE_ID" >"$TMP_DIR/instance.json"
 jq -e '.status == "COMPLETED" and .variables.approved == true' "$TMP_DIR/instance.json" >/dev/null
 
-if "${COMPOSE[@]}" logs --no-color abada-engine | grep -Eqi 'failed to export|otel-collector|localhost:4318|connection.*4318'; then
+engine_logs >"$TMP_DIR/engine.log"
+if grep -Eqi 'failed to export|otel-collector|localhost:4318|connection.*4318' "$TMP_DIR/engine.log"; then
   echo "Error: telemetry-disabled engine attempted telemetry export" >&2
   exit 1
 fi
 
-echo "Development platform smoke test passed: Studio workflow lifecycle - authenticated deploy, start, restart recovery, claim, and completion"
+echo "Platform smoke test passed ($TARGET): Studio workflow lifecycle - authenticated deploy, start, restart recovery, claim, and completion"

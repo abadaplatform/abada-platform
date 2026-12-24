@@ -3,10 +3,10 @@
 Process inputs `mode` (OK|INVALID|LOW|SLOW) and `caseId` select the reply. Every call is
 recorded; GET /calls returns the log so duplicate model calls can be counted.
 """
-import json, re, threading, time
+import json, os, re, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SLOW_SECONDS = 30
+SLOW_SECONDS = float(os.environ.get("MOCK_LLM_SLOW_SECONDS", "30"))
 CALLS, LOCK = [], threading.Lock()
 
 REPLIES = {

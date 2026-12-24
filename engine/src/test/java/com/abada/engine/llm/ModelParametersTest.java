@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -12,7 +13,9 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -24,6 +27,7 @@ class ModelParametersTest {
             + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}";
 
     private final List<JsonNode> requests = new ArrayList<>();
+    private final InsightProperties properties = new InsightProperties();
     private HttpServer server;
 
     @AfterEach
@@ -33,14 +37,15 @@ class ModelParametersTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-7", "anthropic/claude-opus-4.7", "claude-sonnet-5", "claude-sonnet-5-6",
-            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "o3", "o4-mini"})
+            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "gpt-6-luna",
+            "gpt-6.1-terra", "o3", "o4-mini"})
     void recentModelsGetNoTemperature(String model) {
         assertThat(ModelParameters.acceptsTemperature(model)).isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
-            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-oss-120b",
+            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-35-turbo", "gpt-oss-120b",
             "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
     void otherModelsKeepIt(String model) {
         assertThat(ModelParameters.acceptsTemperature(model)).isTrue();
@@ -80,6 +85,61 @@ class ModelParametersTest {
         assertThat(requests).hasSize(1);
     }
 
+    @Test
+    void openRouterIsAskedForHostsThatDoNotCollectData() throws Exception {
+        ask(AiProviderType.OPENROUTER, "deepseek/deepseek-v4-flash", 200, ANSWER);
+
+        assertThat(requests.getFirst().path("provider")).isEqualTo(JSON.readTree("{\"data_collection\":\"deny\"}"));
+    }
+
+    @Test
+    void theOpenRouterRuleCanBeLifted() throws Exception {
+        properties.setOpenRouterDataCollection("allow");
+        ask(AiProviderType.OPENROUTER, "deepseek/deepseek-v4-flash", 200, ANSWER);
+
+        assertThat(requests.getFirst().has("provider")).isFalse();
+    }
+
+    @Test
+    void otherProvidersGetNoRoutingPreference() throws Exception {
+        ask(AiProviderType.DEEPSEEK, "deepseek-chat", 200, ANSWER);
+
+        assertThat(requests.getFirst().has("provider")).isFalse();
+    }
+
+    @Test
+    void openRouterIsRecognisedByItsAddressToo() {
+        assertThat(OpenRouterDataCollection.isOpenRouter(AiProviderType.OPENAI_COMPATIBLE,
+                URI.create("https://openrouter.ai/api/v1"))).isTrue();
+        assertThat(OpenRouterDataCollection.isOpenRouter(AiProviderType.OPENAI_COMPATIBLE,
+                URI.create("https://notopenrouter.ai/v1"))).isFalse();
+    }
+
+    @Test
+    void aModelWithoutAnAcceptableHostNamesTheSetting() {
+        assertThatThrownBy(() -> ask(AiProviderType.OPENROUTER, "deepseek/deepseek-v4-flash", 404,
+                "{\"error\":{\"message\":\"No allowed providers are available for the selected model.\"}}"))
+                .hasMessageContaining("ABADA_LLM_OPENROUTER_DATA_COLLECTION=allow");
+    }
+
+    @Test
+    void theOpenRouterRuleIsStrictUnlessAllowIsSpelledOut() {
+        assertThat(OpenRouterDataCollection.parse(null)).isEqualTo(OpenRouterDataCollection.DENY);
+        assertThat(OpenRouterDataCollection.parse("")).isEqualTo(OpenRouterDataCollection.DENY);
+        assertThatThrownBy(() -> properties.setOpenRouterDataCollection("true"))
+                .hasMessageContaining("ABADA_LLM_OPENROUTER_DATA_COLLECTION");
+    }
+
+    /** The value reaches the client the way it does in the engine: from the environment, through Spring. */
+    @ParameterizedTest
+    @CsvSource({"'', DENY", "ABADA_LLM_OPENROUTER_DATA_COLLECTION=allow, ALLOW"})
+    void theEngineReadsTheRuleFromItsEnvironment(String variable, OpenRouterDataCollection expected) {
+        ApplicationContextRunner runner = new ApplicationContextRunner().withBean(InsightProperties.class);
+        if (!variable.isEmpty()) runner = runner.withPropertyValues(variable);
+        runner.run(context -> assertThat(context.getBean(InsightProperties.class).getOpenRouterDataCollection())
+                .isEqualTo(expected));
+    }
+
     private String ask(AiProviderType type, String model, Object... answers) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
@@ -94,7 +154,7 @@ class ModelParametersTest {
         var provider = new ResolvedAiProvider("test", type, "Test",
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "test-key", List.of("*"), model, 5_000,
                 ResolvedAiProvider.Source.STUDIO, false, "fingerprint");
-        return new OpenAiCompatibleLlmClient(new InsightProperties(), null, JSON)
+        return new OpenAiCompatibleLlmClient(properties, null, JSON)
                 .completeWith(provider, model, "system", "user", Duration.ofSeconds(5));
     }
 }

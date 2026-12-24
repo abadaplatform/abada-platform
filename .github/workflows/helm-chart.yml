@@ -1,11 +1,13 @@
 name: Helm chart
 
-# M7 C1: lint, schema and kubeconform checks for every values profile, then a
-# kind install with values-dev.yaml that must reach ready, serve Studio and
-# accept a signed-in user. M7 C2: the engine image is built from the branch,
-# and the migration Job, read-only filesystem, shutdown drain and an upgrade are
-# checked on kind. The full Kubernetes release gate (end-to-end test, pod-kill
-# and rolling-upgrade scenarios with work in flight) is M7 C3.
+# The Kubernetes gate. M7 C1: lint, schema and kubeconform checks for every
+# values profile, then a kind install with values-dev.yaml that must reach
+# ready, serve Studio and accept a signed-in user. M7 C2: migration Job,
+# read-only filesystem, shutdown drain and an upgrade. M7 C3: the release
+# end-to-end test through the ingress, then pod-kill and rolling-upgrade
+# scenarios with 50 agent tasks in flight; the evidence is a build artifact.
+# The images are built from the commit, except for a release tag
+# (docker-publish-ghcr.yml calls this workflow), whose published images are used.
 on:
   pull_request:
     paths:
@@ -14,6 +16,10 @@ on:
       - "engine/src/main/**"
       - "engine/pom.xml"
       - "engine/Dockerfile.prod.engine"
+      - "agent-worker/**"
+      - "sdk/java/src/main/**"
+      - "scripts/test/smoke-dev-platform.sh"
+      - "scripts/test/m1-exit-demo/mock_llm.py"
   push:
     branches: [dev, main]
     paths:
@@ -22,12 +28,22 @@ on:
       - "engine/src/main/**"
       - "engine/pom.xml"
       - "engine/Dockerfile.prod.engine"
+      - "agent-worker/**"
+      - "sdk/java/src/main/**"
+      - "scripts/test/smoke-dev-platform.sh"
+      - "scripts/test/m1-exit-demo/mock_llm.py"
+  workflow_call:
+    inputs:
+      image_tag:
+        description: Published images to test, for example 1.3.0-rc.1
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       image_tag:
-        description: Release images to install on kind
+        description: Published images to test (empty builds them from the commit)
         required: false
-        default: "1.2.0"
+        default: ""
 
 permissions:
   contents: read
@@ -35,9 +51,8 @@ permissions:
 env:
   HELM_VERSION: v3.19.0
   KUBECONFORM_VERSION: v0.7.0
-  # Images installed on kind. The chart defaults to its appVersion; until the
-  # images of that version are published, the last release is installed.
-  IMAGE_TAG: ${{ inputs.image_tag || '1.2.0' }}
+  # The candidate images installed on kind.
+  IMAGE_TAG: ${{ inputs.image_tag || format('ci-{0}', github.sha) }}
 
 jobs:
   lint:
@@ -61,7 +76,7 @@ jobs:
   kind:
     needs: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -85,23 +100,34 @@ jobs:
             [[ "$attempt" == 60 ]] && { echo "ingress-nginx admission webhook not ready after 120s" >&2; exit 1; }
             sleep 2
           done
-      # The engine behaviour the chart relies on (migration mode, shutdown
-      # drain, stdout-only logs) ships with the engine: test the branch's image.
-      - name: Build the engine image from this commit
+      - name: Build the candidate images from this commit
+        if: ${{ !inputs.image_tag }}
         run: |
-          docker build -f engine/Dockerfile.prod.engine -t "ghcr.io/abadaplatform/abada-engine:ci-${GITHUB_SHA}" .
-          kind load docker-image "ghcr.io/abadaplatform/abada-engine:ci-${GITHUB_SHA}" --name abada
+          registry=ghcr.io/abadaplatform
+          docker build -f engine/Dockerfile.prod.engine -t "$registry/abada-engine:$IMAGE_TAG" .
+          docker build -f agent-worker/Dockerfile -t "$registry/abada-agent-worker:$IMAGE_TAG" .
+          docker build -f studio/Dockerfile.prod -t "$registry/abada-studio:$IMAGE_TAG" .
+          kind load docker-image --name abada "$registry/abada-engine:$IMAGE_TAG" \
+            "$registry/abada-agent-worker:$IMAGE_TAG" "$registry/abada-studio:$IMAGE_TAG"
       - name: Install the chart with values-dev.yaml
         run: |
           helm install abada charts/abada -n abada --create-namespace \
             -f charts/abada/values-dev.yaml \
             --set global.imageTag="$IMAGE_TAG" \
-            --set engine.image.tag="ci-${GITHUB_SHA}" \
             --wait --timeout 15m
       - name: Studio, engine and sign-in through the ingress
         run: charts/abada/ci/kind-smoke.sh
       - name: Migration Job, read-only filesystem, shutdown drain and upgrade (C2)
         run: charts/abada/ci/kind-c2.sh
+      - name: End-to-end test, pod kills and rolling upgrade with work in flight (C3)
+        run: charts/abada/ci/kind-c3.sh
+      - name: Upload the gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubernetes-gate-${{ env.IMAGE_TAG }}
+          path: kubernetes-gate-report/
+          if-no-files-found: ignore
       - name: Diagnostics
         if: always()
         run: |

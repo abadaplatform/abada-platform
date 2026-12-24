@@ -59,7 +59,7 @@ class AiProviderRegistryTest {
         rows.add(gemini);
         AiProviderEntity placeholder = row("openai-compatible", "openai-compatible", "placeholder-key", "*", false);
         placeholder.setBaseUrl("http://mock-llm:8000/v1");
-        placeholder.setDefaultModel("gpt-5-mini");
+        placeholder.setDefaultModel("gpt-6.1-terra");
         rows.add(placeholder);
 
         ResolvedAiProvider insight = registry.insightProvider().orElseThrow();

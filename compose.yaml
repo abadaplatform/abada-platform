@@ -93,6 +93,8 @@ services:
       ABADA_LLM_DEEPSEEK_BASE_URL: ${ABADA_LLM_DEEPSEEK_BASE_URL:-}
       ABADA_LLM_OPENROUTER_API_KEY: ${ABADA_LLM_OPENROUTER_API_KEY:-}
       ABADA_LLM_OPENROUTER_BASE_URL: ${ABADA_LLM_OPENROUTER_BASE_URL:-}
+      # deny: only OpenRouter hosts that do not collect data; allow lifts this.
+      ABADA_LLM_OPENROUTER_DATA_COLLECTION: ${ABADA_LLM_OPENROUTER_DATA_COLLECTION:-deny}
       # Deprecated worker-only variables from 1.0.0-rc.7 env files, still honoured.
       ABADA_AGENT_LLM_BASE_URL: ${ABADA_AGENT_LLM_BASE_URL:-}
       ABADA_AGENT_LLM_API_KEY: ${ABADA_AGENT_LLM_API_KEY:-}
@@ -102,7 +104,7 @@ services:
       ABADA_MODEL_DISCOVERY_ENABLED: ${ABADA_MODEL_DISCOVERY_ENABLED:-true}
       ABADA_PRICE_CATALOG_ENABLED: ${ABADA_PRICE_CATALOG_ENABLED:-true}
       ABADA_PRICE_CATALOG_URL: ${ABADA_PRICE_CATALOG_URL:-https://openrouter.ai/api/v1/models}
-      ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+      ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-6.1-terra}
       # Git-managed projects: which Git servers a project may be linked to (empty allows every host).
       ABADA_GIT_ALLOWED_SCHEMES: ${ABADA_GIT_ALLOWED_SCHEMES:-https,ssh}
       ABADA_GIT_ALLOWED_HOSTS: ${ABADA_GIT_ALLOWED_HOSTS:-}
@@ -189,6 +191,7 @@ services:
       ABADA_AGENT_OPENAI_API_KEY: ${ABADA_AGENT_OPENAI_API_KEY:-}
       ABADA_AGENT_LLM_MODEL: ${ABADA_AGENT_LLM_MODEL:-${ABADA_LLM_MODEL:-gemini-3.6-flash}}
       ABADA_AGENT_CREDENTIALS_TTL_MS: ${ABADA_AGENT_CREDENTIALS_TTL_MS:-60000}
+      ABADA_LLM_OPENROUTER_DATA_COLLECTION: ${ABADA_LLM_OPENROUTER_DATA_COLLECTION:-deny}
       ABADA_AGENT_ALLOWED_TOOLS: ${ABADA_AGENT_ALLOWED_TOOLS:-}
       ABADA_AGENT_LOCAL_ACK_TOPICS: ${ABADA_AGENT_LOCAL_ACK_TOPICS:-}
       ABADA_AGENT_MODELS: ${ABADA_AGENT_MODELS:-}

@@ -198,11 +198,11 @@ class AiProviderControllerTest {
         save("gemini", "{\"providerType\":\"gemini\",\"apiKey\":\"k\",\"enabled\":false}");
 
         mvc.perform(get("/v1/ai-providers/status").param("model", "claude-sonnet-5")
-                        .param("model", "gpt-5-mini"))
+                        .param("model", "gpt-6.1-terra"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.configured").value(false))
                 .andExpect(jsonPath("$.unconfiguredModels.length()").value(1))
-                .andExpect(jsonPath("$.unconfiguredModels[0]").value("gpt-5-mini"))
+                .andExpect(jsonPath("$.unconfiguredModels[0]").value("gpt-6.1-terra"))
                 .andExpect(jsonPath("$.insightProviderId").value("anthropic"));
         mvc.perform(get("/v1/ai-providers/status").param("model", "claude-sonnet-5"))
                 .andExpect(jsonPath("$.configured").value(true))

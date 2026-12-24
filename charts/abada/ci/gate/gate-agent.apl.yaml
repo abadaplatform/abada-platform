@@ -1,0 +1,34 @@
+# One agent task, then a timer: work leased by an agent worker, then work
+# leased by an engine replica. The scripted model answers mode SLOW after a delay.
+version: abada.io/v1
+metadata:
+  name: K8s Gate Agent
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: classify
+    - id: classify
+      type: agent
+      model: gpt-6.1-terra
+      prompt: "MODE=${mode} CASE=${caseId}. Classify the lead as HIGH, MEDIUM or LOW."
+      inputs:
+        mode: ${mode}
+        caseId: ${caseId}
+      result_variable: lead_priority
+      output_schema:
+        type: object
+        required: [priority]
+        properties:
+          priority:
+            enum: [HIGH, MEDIUM, LOW]
+      timeout_ms: 90000
+      max_attempts: 3
+      next: pause
+    - id: pause
+      type: timer
+      duration: PT2S
+      next: done
+    - id: done
+      type: end

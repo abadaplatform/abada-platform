@@ -68,6 +68,8 @@ public class OpenAiCompatibleLlmClient {
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userPrompt)));
         if (ModelParameters.acceptsTemperature(upstreamModel)) payload.put("temperature", 0.2);
+        boolean openRouter = OpenRouterDataCollection.isOpenRouter(provider.type(), URI.create(provider.baseUrl().strip()));
+        if (openRouter) properties.getOpenRouterDataCollection().apply(payload);
         HttpResponse<String> response = post(provider, payload, timeout);
         // A model newer than the rule, or one behind a custom name: a refused request ran nothing, so ask again.
         if (response.statusCode() == 400 && payload.containsKey("temperature")
@@ -81,7 +83,8 @@ public class OpenAiCompatibleLlmClient {
             if (status == 401 || status == 403) {
                 throw new IllegalStateException("LLM API authentication failed: Invalid or expired API key (HTTP " + status + (detail.isBlank() ? "" : ": " + detail) + ")");
             } else if (status == 404) {
-                throw new IllegalStateException("LLM model or endpoint not found: '" + upstreamModel + "' (HTTP 404" + (detail.isBlank() ? "" : ": " + detail) + ")");
+                throw new IllegalStateException("LLM model or endpoint not found: '" + upstreamModel + "' (HTTP 404" + (detail.isBlank() ? "" : ": " + detail) + ")"
+                        + (openRouter ? properties.getOpenRouterDataCollection().notFoundHint() : ""));
             } else if (status == 429) {
                 throw new IllegalStateException("LLM quota or rate limit exceeded (HTTP 429" + (detail.isBlank() ? "" : ": " + detail) + ")");
             }

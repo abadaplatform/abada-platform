@@ -19,6 +19,6 @@ class AplParserBeanTest {
     @Test
     void withoutConfigurationTheDefaultAllowListApplies() {
         context.run(started -> assertThat(started.getBean(AplParser.class).allowedAgentModels())
-                .contains("gpt-5-mini"));
+                .contains("gpt-6.1-terra"));
     }
 }

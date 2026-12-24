@@ -267,6 +267,13 @@
         "modelDiscovery": {
           "type": "boolean"
         },
+        "openRouterDataCollection": {
+          "type": "string",
+          "enum": [
+            "deny",
+            "allow"
+          ]
+        },
         "priceCatalog": {
           "type": "object",
           "additionalProperties": false,

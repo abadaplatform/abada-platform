@@ -126,7 +126,7 @@ flow:
       type: agent
       description: Draft the reply
       model: gemini-3.6-flash
-      fallback_models: [gpt-5-mini]
+      fallback_models: [gpt-6.1-terra]
       prompt: |
         Write a short, polite reply to the customer. Offer a remedy that fits
         the severity. Reviewer feedback on the previous draft, if any: ${review_comment}
@@ -208,6 +208,9 @@ Triage); further down, **Routes** holds the timeout and the fallback models.
 ![The Draft inspector: repeat limit 3 then Triage, model gemini-3.6-flash and the prompt](../../../assets/screens/tutorial/08-draft-inspector-top.webp)
 
 ![The Draft routes: timeout PT30M to Triage and the fallback model gpt-5-mini](../../../assets/screens/tutorial/09-draft-routes.webp)
+
+The screenshot shows `gpt-5-mini`, which OpenAI shut down on 2026-12-11. Use
+`gpt-6.1-terra` as in the YAML above.
 
 Everything you change here is written to the APL, and every change is one
 undo step (<kbd>⌘Z</kbd> / <kbd>Ctrl+Z</kbd>).
