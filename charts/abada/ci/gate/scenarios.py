@@ -324,7 +324,7 @@ def main():
     api = Api()
     provider = api.call("PUT", "/v1/ai-providers/gate", {
         "providerType": "openai-compatible", "displayName": "Scripted model", "baseUrl": "http://mock-llm:8000/v1",
-        "apiKey": "gate-not-a-secret", "modelPatterns": ["*"], "defaultModel": "gpt-5-mini", "enabled": True,
+        "apiKey": "gate-not-a-secret", "modelPatterns": ["*"], "defaultModel": "gpt-6.1-terra", "enabled": True,
         "insightDefault": False})
     if not provider.get("configured"):
         raise GateFailure("the scripted model is not configured")
