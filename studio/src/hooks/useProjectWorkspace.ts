@@ -49,9 +49,16 @@ export function useProjectWorkspace(authenticated: boolean) {
   const histories = useRef(new Map<string, WorkflowHistory>());
   const [historyVersion, setHistoryVersion] = useState(0);
 
-  // A Git-managed project (G3) is changed by commits only: nothing here edits or saves its files.
+  // A read-only Git project (G3) is changed by commits only: nothing here edits or saves its files.
+  // A two-way one (G4) is edited as usual, and the engine commits what is saved.
   const { gitLink, setGitLink, refreshGitLink } = useGitLink(authenticated ? activeProject?.id : undefined);
-  const gitManaged = gitLink?.linked === true;
+  const gitTwoWay = gitLink?.linked === true && gitLink.mode === 'TWO_WAY';
+  const gitManaged = gitLink?.linked === true && !gitTwoWay;
+  /** Processes whose last local edit was overtaken by a commit; that edit is one Undo away. */
+  const [overtakenEdits, setOvertakenEdits] = useState<string[]>([]);
+  const saves = useRef({ running: 0, finished: 0 });
+  const shownWorkflows = useRef(workflows);
+  shownWorkflows.current = workflows;
   const shownCommit = useRef<{ projectId: string; commit?: string } | null>(null);
 
   const currentWorkflow = workflows.find((w) => w.id === activeWorkflowId)
@@ -66,6 +73,40 @@ export function useProjectWorkspace(authenticated: boolean) {
       }
     });
     setWorkflows(loaded);
+  }, []);
+
+  /**
+   * Shows the files of a new commit in a project that is also edited here: only what the commit changed is replaced,
+   * and an edit it overtakes stays available as an undo step.
+   */
+  const mergeDocuments = useCallback((loaded: WorkflowFile[]) => {
+    const local = shownWorkflows.current;
+    const overtaken: string[] = [];
+    const merged = loaded.map((workflow) => {
+      const shown = local.find((item) => item.id === workflow.id);
+      if (shown && shown.revision === workflow.revision) return shown;
+      const before = shown && workflowFingerprint(shown);
+      const edited = !!before && before !== persistedFingerprint.current.get(workflow.id);
+      persistedFingerprint.current.set(workflow.id, workflowFingerprint(workflow));
+      failedAutosaveFingerprint.current.delete(workflow.id);
+      if (workflow.documentId && workflow.processKey) {
+        persistedProcessKeys.current.set(workflow.documentId, workflow.processKey);
+      }
+      if (shown && before !== workflowFingerprint(workflow)) {
+        histories.current.delete(workflow.id);
+        if (edited) {
+          histories.current.set(workflow.id, recordEdit(emptyHistory(), shown, workflow, 'git-commit', Date.now()));
+          overtaken.push(workflow.name);
+        }
+      }
+      return workflow;
+    });
+    const drafts = local.filter((item) => !item.documentId);
+    const next = [...drafts, ...merged];
+    setWorkflows(next);
+    setHistoryVersion((value) => value + 1);
+    setActiveWorkflowId((id) => (next.some((workflow) => workflow.id === id) ? id : next[0]?.id ?? ''));
+    if (overtaken.length) setOvertakenEdits(overtaken);
   }, []);
 
   const openProject = useCallback(async (project: Project) => {
@@ -96,15 +137,31 @@ export function useProjectWorkspace(authenticated: boolean) {
     const shown = shownCommit.current;
     shownCommit.current = { projectId: activeProjectId, commit: linkedCommit };
     if (shown?.projectId !== activeProjectId || !linkedCommit || shown.commit === linkedCommit) return;
-    void ProjectAPI.documents(activeProjectId).then((documents) => {
-      if (shownCommit.current?.projectId !== activeProjectId) return;
-      const loaded = documents.map(ProjectAPI.workflow);
-      histories.current.clear();
-      showDocuments(loaded);
-      setActiveWorkflowId((id) => (loaded.some((workflow) => workflow.id === id) ? id : loaded[0]?.id ?? ''));
+    const stillShown = () => shownCommit.current?.projectId === activeProjectId && shownCommit.current.commit === linkedCommit;
+    const load = async (): Promise<void> => {
+      const finished = saves.current.finished;
+      const loaded = (await ProjectAPI.documents(activeProjectId)).map(ProjectAPI.workflow);
+      if (!stillShown()) return;
+      // A save that ran meanwhile makes this answer older or newer than what is on screen.
+      if (saves.current.running > 0 || saves.current.finished !== finished) {
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+        return stillShown() ? load() : undefined;
+      }
+      if (gitTwoWay) mergeDocuments(loaded);
+      else {
+        histories.current.clear();
+        showDocuments(loaded);
+        setActiveWorkflowId((id) => (loaded.some((workflow) => workflow.id === id) ? id : loaded[0]?.id ?? ''));
+      }
       setTreeRefreshKey((val) => val + 1);
-    }).catch((reason) => console.error('The synchronized files could not be loaded', reason));
-  }, [activeProjectId, gitLink, linkedCommit, showDocuments]);
+    };
+    load().catch((reason) => console.error('The synchronized files could not be loaded', reason));
+  }, [activeProjectId, gitLink, gitTwoWay, linkedCommit, showDocuments, mergeDocuments]);
+
+  // What is saved or changed in the project tree shows at once as waiting for its commit.
+  useEffect(() => {
+    if (gitTwoWay && treeRefreshKey > 0) void refreshGitLink();
+  }, [gitTwoWay, treeRefreshKey, refreshGitLink]);
 
   const initializeWorkspace = useCallback(async () => {
     if (!authenticated) return;
@@ -169,6 +226,7 @@ export function useProjectWorkspace(authenticated: boolean) {
             }
           );
 
+      saves.current.running += 1;
       save.then((saved) => {
         const persistedId = saved.id;
         persistedFingerprint.current.set(persistedId, fingerprint);
@@ -200,11 +258,17 @@ export function useProjectWorkspace(authenticated: boolean) {
       }).catch((err) => {
         failedAutosaveFingerprint.current.set(currentWorkflow.id, fingerprint);
         console.error('Autosave failed:', err);
-      }).finally(() => creatingWorkflowIds.current.delete(currentWorkflow.id));
+        // A commit may have changed the file first: ask now instead of at the next poll.
+        if (gitTwoWay) void refreshGitLink();
+      }).finally(() => {
+        saves.current.running -= 1;
+        saves.current.finished += 1;
+        creatingWorkflowIds.current.delete(currentWorkflow.id);
+      });
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [activeProject, currentWorkflow, gitManaged]);
+  }, [activeProject, currentWorkflow, gitManaged, gitTwoWay, refreshGitLink]);
 
   /**
    * Records `before` → `after` as an undo step of document `id`. Edits of the
@@ -247,8 +311,13 @@ export function useProjectWorkspace(authenticated: boolean) {
     }
     const before = workflows.find((wf) => wf.id === targetId);
     if (before && kind !== null) recordHistory(targetId, before, updater(before), kind);
+    // Opening a process lays it out; that alone is no change to commit. The layout is saved with the next edit.
+    if (before && kind === null && gitTwoWay
+      && persistedFingerprint.current.get(targetId) === workflowFingerprint(before)) {
+      persistedFingerprint.current.set(targetId, workflowFingerprint(updater(before)));
+    }
     setWorkflows((prev) => prev.map((wf) => (wf.id === targetId ? updater(wf) : wf)));
-  }, [activeWorkflowId, workflows, recordHistory, gitManaged]);
+  }, [activeWorkflowId, workflows, recordHistory, gitManaged, gitTwoWay]);
 
   /**
    * Replaces a whole process document as one undo step (the YAML editor's apply, an applied AI
@@ -310,6 +379,7 @@ export function useProjectWorkspace(authenticated: boolean) {
     setGitLink,
     refreshGitLink,
     gitManaged,
+    overtakenEdits,
     retryWorkspace: initializeWorkspace,
   };
 }

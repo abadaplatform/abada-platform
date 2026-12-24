@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, KeyRound, Loader2, Unlink } from 'lucide-react';
-import { GitAuthType, GitLink, GitLinkAPI } from '@/api/gitLink';
+import { GitAuthType, GitLink, GitLinkAPI, GitSyncMode } from '@/api/gitLink';
 import { config } from '@/config/runtime';
 
 interface GitLinkPanelProps {
@@ -32,8 +32,9 @@ const Copyable: React.FC<{ label: string; value: string }> = ({ label, value }) 
   </div>
 );
 
-/** Links a project to a branch (G3), shows the webhook to configure, and unlinks. */
+/** Links a project to a branch, read-only (G3) or both ways (G4), shows the webhook to configure, and unlinks. */
 export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, canManage, onChange }) => {
+  const [mode, setMode] = useState<GitSyncMode>(link.linked ? link.mode ?? 'READ_ONLY' : 'TWO_WAY');
   const [repository, setRepository] = useState(link.repository ?? '');
   const [branch, setBranch] = useState(link.branch ?? 'main');
   const [httpsAuth, setHttpsAuth] = useState<GitAuthType>(link.authType === 'NONE' ? 'NONE' : 'HTTPS_TOKEN');
@@ -54,7 +55,8 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
   }
 
   const ssh = isSsh(repository.trim());
-  const authType: GitAuthType = ssh ? 'SSH_KEY' : httpsAuth;
+  const twoWay = mode === 'TWO_WAY';
+  const authType: GitAuthType = ssh ? 'SSH_KEY' : twoWay ? 'HTTPS_TOKEN' : httpsAuth;
   const sameTarget = link.linked && repository.trim() === link.repository && branch.trim() === link.branch;
   const keepsSecret = link.linked && repository.trim() === link.repository && authType === link.authType && !!link.secretHint;
 
@@ -71,7 +73,7 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
 
   const save = () => guard(async () => {
     accept(await GitLinkAPI.link(projectId, {
-      repository: repository.trim(), branch: branch.trim(), authType,
+      repository: repository.trim(), branch: branch.trim(), mode, authType,
       ...(authType === 'HTTPS_TOKEN' && username.trim() ? { username: username.trim() } : {}),
       ...(authType !== 'NONE' && secret ? { secret } : {}),
       pollIntervalSeconds: interval, replaceExisting: !sameTarget && replaceExisting,
@@ -81,7 +83,10 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
   });
 
   const unlink = () => {
-    if (!window.confirm('Unlink this project from Git?\n\nIts files stay as they are and can be edited in Studio again. New pushes are no longer deployed.')) return;
+    const consequence = link.mode === 'TWO_WAY'
+      ? `Its files stay as they are. Changes made here are no longer committed${link.pending ? ', including those not sent yet' : ''}, and new pushes are no longer deployed.`
+      : 'Its files stay as they are and can be edited in Studio again. New pushes are no longer deployed.';
+    if (!window.confirm(`Unlink this project from Git?\n\n${consequence}`)) return;
     void guard(async () => {
       await GitLinkAPI.unlink(projectId);
       setWebhookSecret(null);
@@ -97,13 +102,24 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
   return (
     <div className="max-w-xl space-y-4">
       <p className="text-xs text-sand">
-        The branch becomes the source of this project: each push is validated, then deployed with its commit. The project&apos;s
-        files are read-only in Studio until you unlink it. GitHub, GitLab, Gitea and Forgejo work the same way, hosted or
-        self-hosted.
+        Keeps this project and a branch of your repository the same. Each push is validated, then deployed with its commit.
+        GitHub, GitLab, Gitea and Forgejo work the same way, hosted or self-hosted.
       </p>
       {error && <p role="alert" className="whitespace-pre-wrap rounded-lg border border-desert-rose/30 bg-desert-rose/10 p-3 text-xs text-desert-rose">{error}</p>}
 
       <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <fieldset className="space-y-2">
+          <legend className="mb-1 text-xs text-sand">Where the project is changed</legend>
+          {([
+            ['TWO_WAY', 'In Studio and in Git', 'What you change here is committed to the branch automatically, and goes live when you deploy it. The token or key must be allowed to write.'],
+            ['READ_ONLY', 'In Git only', 'The project is read-only in Studio. Reading the repository is enough.'],
+          ] as const).map(([value, title, detail]) => (
+            <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-xs ${mode === value ? 'border-amethyst bg-amethyst/10' : 'border-hairline'}`}>
+              <input type="radio" name="git-sync-mode" checked={mode === value} onChange={() => setMode(value)} className="mt-0.5" />
+              <span><strong className="block font-semibold text-linen">{title}</strong><span className="text-sand">{detail}</span></span>
+            </label>
+          ))}
+        </fieldset>
         <label className="block text-xs text-sand">Repository URL
           <input value={repository} onChange={(event) => setRepository(event.target.value)} spellCheck={false}
             placeholder="https://git.example.com/team/loans.git or git@git.example.com:team/loans.git" className={`${INPUT} font-mono`} />
@@ -122,12 +138,12 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
         {!ssh && (
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs text-sand">Access
-              <select value={httpsAuth} onChange={(event) => setHttpsAuth(event.target.value as GitAuthType)} className={INPUT}>
+              <select value={authType} disabled={twoWay} onChange={(event) => setHttpsAuth(event.target.value as GitAuthType)} className={INPUT}>
                 <option value="HTTPS_TOKEN">Access token</option>
                 <option value="NONE">Public repository</option>
               </select>
             </label>
-            {httpsAuth === 'HTTPS_TOKEN' && (
+            {authType === 'HTTPS_TOKEN' && (
               <label className="block text-xs text-sand">User name (optional)
                 <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" className={INPUT} />
               </label>
@@ -135,13 +151,13 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
           </div>
         )}
         {authType === 'HTTPS_TOKEN' && (
-          <label className="block text-xs text-sand">Access token (read access to the repository is enough)
+          <label className="block text-xs text-sand">Access token ({twoWay ? 'needs read and write access to the repository' : 'read access to the repository is enough'})
             <input type="password" value={secret} onChange={(event) => setSecret(event.target.value)} autoComplete="new-password"
               placeholder={keepsSecret ? `Stored: ${link.secretHint}. Leave empty to keep it.` : ''} className={`${INPUT} font-mono`} />
           </label>
         )}
         {authType === 'SSH_KEY' && (
-          <label className="block text-xs text-sand">Private deploy key (read-only is enough)
+          <label className="block text-xs text-sand">Private deploy key ({twoWay ? 'needs write access' : 'read-only is enough'})
             <textarea rows={4} value={secret} onChange={(event) => setSecret(event.target.value)} spellCheck={false} autoComplete="off"
               placeholder={keepsSecret ? 'A key is stored. Leave empty to keep it.' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
               className={`${INPUT} font-mono text-[11px]`} />
@@ -156,8 +172,9 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
         {!sameTarget && (
           <label className="flex items-start gap-2 text-xs text-sand">
             <input type="checkbox" checked={replaceExisting} onChange={(event) => setReplaceExisting(event.target.checked)} className="mt-0.5" />
-            <span>Replace what Studio holds. Without this, the first synchronization stops if a file of this project is missing from
-              the branch or differs from it, and lists those files.</span>
+            <span>Replace what Studio holds with the branch. Without this, {twoWay
+              ? 'files found on one side only are added to the other, and you choose the version to keep of each file that differs.'
+              : 'the first synchronization stops if a file of this project is missing from the branch or differs from it, and lists those files.'}</span>
           </label>
         )}
         <button type="submit" disabled={busy || !repository.trim() || !branch.trim() || (authType !== 'NONE' && !secret && !keepsSecret)}
