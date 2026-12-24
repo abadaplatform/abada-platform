@@ -9,9 +9,11 @@ import com.abada.engine.bpmn.compatibility.BpmnParseOptions;
 import com.abada.engine.bpmn.compatibility.BpmnValidationException;
 import com.abada.engine.core.AbadaEngine;
 import com.abada.engine.core.versioning.DeploymentSource;
+import com.abada.engine.git.GitSyncState.Conflict;
 import com.abada.engine.persistence.entity.InsightProposalEntity;
 import com.abada.engine.persistence.entity.ProcessDefinitionEntity;
 import com.abada.engine.persistence.entity.ProjectGitLinkEntity;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.Mode;
 import com.abada.engine.persistence.entity.ProjectProcessDocumentEntity;
 import com.abada.engine.persistence.repository.InsightProposalRepository;
 import com.abada.engine.persistence.repository.ProcessDefinitionRepository;
@@ -20,6 +22,7 @@ import com.abada.engine.persistence.repository.ProjectProcessDocumentRepository;
 import com.abada.engine.persistence.repository.ProjectRepository;
 import com.abada.engine.project.ProjectAccessService;
 import com.abada.engine.project.ProjectArchiveService;
+import com.abada.engine.project.ProjectArchiveService.ProjectState;
 import com.abada.engine.project.ProjectDocumentService;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +35,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,14 +92,20 @@ public class GitCommitApplier {
         projects.findByIdForUpdate(projectId).orElseThrow(LeaseLostException::new);
         ProjectGitLinkEntity link = links.findForUpdate(projectId)
                 .filter(row -> leaseOwner.equals(row.getLeaseOwner())).orElseThrow(LeaseLostException::new);
-        requireProject(checkout);
+        // A project with files of its own may start an empty repository when Studio sends its changes.
+        if (link.getMode() == Mode.READ_ONLY || link.isReplaceExisting()) requireProject(checkout);
         return access.asGitSync(projectId, () -> apply(link, checkout));
     }
 
     private Applied apply(ProjectGitLinkEntity link, GitRemoteClient.Checkout checkout) {
         String projectId = link.getProjectId();
         boolean first = link.getLastCommit() == null;
-        archives.mirrorFiles(projectId, checkout.files(), checkout.folders(), first && !link.isReplaceExisting());
+        GitSyncState state = GitSyncState.parse(link.getSyncState());
+        boolean twoWay = link.getMode() == Mode.TWO_WAY && !(first && link.isReplaceExisting());
+        Merge merge = twoWay ? merge(projectId, state, checkout) : null;
+        if (twoWay) archives.mirrorFiles(projectId, merge.files(), merge.folders(), false);
+        else archives.mirrorFiles(projectId, checkout.files(), checkout.folders(), first && !link.isReplaceExisting());
+        ProjectState now = archives.state(projectId);
 
         DeploymentSource source = DeploymentSource.of(link.getRepository(), link.getBranch(), checkout.commit());
         List<String> deployed = new ArrayList<>();
@@ -106,6 +117,9 @@ public class GitCommitApplier {
                 kept.add(document.getProcessKey());
                 continue;
             }
+            // A change made in Studio is deployed by a person, never as a side effect of somebody else's push.
+            if (twoWay && !merge.fromGit().contains(now.processPaths().get(document.getProcessKey()))
+                    && !sha256(document.getAplSource()).equals(document.getLastDeployedChecksum())) continue;
             ProcessDefinitionEntity version = deploy(projectId, document, source);
             document.setLastDeploymentId(version.getDeploymentId());
             document.setLastDeployedChecksum(version.getChecksum());
@@ -120,17 +134,83 @@ public class GitCommitApplier {
             adoptApprovedProposals(projectId, document, version);
         }
 
-        Instant now = Instant.now();
+        Instant syncedAt = Instant.now();
         String previous = link.getLastCommit();
         link.setLastCommit(checkout.commit());
         link.setLastCommitMessage(truncate(checkout.message(), 255));
-        link.setLastSyncedAt(now);
+        link.setLastSyncedAt(syncedAt);
+        link.setConflicts(null);
+        link.setSyncState(GitSyncState.write(stateAfter(state, checkout, now,
+                twoWay ? merge.fromStudio() : Set.of(), twoWay ? merge.studioFolders() : now.folders())));
         links.save(link);
         audit.recordSuccess(AdminAuditActions.PROJECT_GIT_SYNC, AdminAuditActions.TARGET_PROJECT, projectId, projectId,
                 AdminAuditDetails.create().put("repository", link.getRepository()).put("branch", link.getBranch())
                         .change("commit", previous, checkout.commit()).put("deployed", deployed)
                         .put("keptRolledBack", kept.isEmpty() ? null : kept));
         return new Applied(List.copyOf(deployed), List.copyOf(kept));
+    }
+
+    /**
+     * The files the project takes: those of the branch, with the ones only Studio changed. {@code fromGit} are the
+     * files somebody changed in the branch, {@code fromStudio} those still to be sent, and {@code studioFolders}
+     * the folders both sides agree on.
+     */
+    private record Merge(Map<String, byte[]> files, TreeSet<String> folders, Set<String> fromGit,
+            Set<String> fromStudio, SortedSet<String> studioFolders) {}
+
+    private Merge merge(String projectId, GitSyncState state, GitRemoteClient.Checkout checkout) {
+        boolean first = state.files().isEmpty();
+        ProjectState studio = archives.state(projectId);
+        Map<String, byte[]> files = new java.util.TreeMap<>(checkout.files());
+        Set<String> fromGit = new HashSet<>();
+        Set<String> fromStudio = new HashSet<>();
+        List<Conflict> conflicts = new ArrayList<>();
+        for (String path : state.paths(studio, checkout.files())) {
+            boolean git = state.changedInGit(path, checkout.files());
+            boolean mine = state.changedInStudio(path, studio);
+            byte[] branchContent = checkout.files().get(path);
+            byte[] studioContent = studio.files().get(path);
+            // The same change on both sides, for example a commit of ours that was sent but not recorded.
+            if (git && mine && GitSyncState.same(path, branchContent, studioContent)) {
+                if (first) fromGit.add(path);
+                continue;
+            }
+            // Before the first synchronization a file that exists on one side only was not deleted on the other.
+            if (git && mine && first && branchContent == null) git = false;
+            if (git && mine && first && studioContent == null) mine = false;
+            if (git && mine) {
+                conflicts.add(new Conflict(path, GitSyncState.blobId(branchContent)));
+            } else if (git) {
+                fromGit.add(path);
+            } else if (mine) {
+                fromStudio.add(path);
+                if (studioContent == null) files.remove(path);
+                else files.put(path, studioContent);
+            }
+        }
+        if (!conflicts.isEmpty()) throw new GitConflictException(conflicts);
+
+        byte[] manifest = checkout.files().get(ProjectArchiveService.MANIFEST);
+        TreeSet<String> branchFolders = new TreeSet<>(archives.manifestFolders(manifest));
+        checkout.folders().stream().filter(path -> path.contains("/")).forEach(branchFolders::add);
+        TreeSet<String> folders = new TreeSet<>(branchFolders);
+        studio.folders().stream().filter(path -> !state.folders().contains(path)).forEach(folders::add);
+        state.folders().stream().filter(path -> !studio.folders().contains(path)).forEach(folders::remove);
+        files.put(ProjectArchiveService.MANIFEST, archives.mergeManifests(manifest,
+                studio.files().get(ProjectArchiveService.MANIFEST), fromStudio, folders));
+        return new Merge(files, folders, fromGit, fromStudio, branchFolders);
+    }
+
+    /** A file still to be sent keeps the fingerprint both sides last agreed on, so it stays a change of Studio. */
+    private static GitSyncState stateAfter(GitSyncState before, GitRemoteClient.Checkout checkout, ProjectState now,
+            Set<String> fromStudio, SortedSet<String> folders) {
+        GitSyncState after = new GitSyncState(new java.util.TreeMap<>(), folders);
+        for (String path : before.paths(now, checkout.files())) {
+            GitSyncState.Side side = new GitSyncState.Side(GitSyncState.blobId(checkout.files().get(path)),
+                    fromStudio.contains(path) ? before.side(path).studio() : now.fingerprints().get(path));
+            if (side.git() != null || side.studio() != null) after.files().put(path, side);
+        }
+        return after;
     }
 
     /** A wrong repository or branch must not read as "every process was deleted". */
@@ -210,7 +290,7 @@ public class GitCommitApplier {
         }
     }
 
-    private static String sha256(String value) {
+    static String sha256(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8)));

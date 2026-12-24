@@ -29,11 +29,19 @@ import org.apache.sshd.common.util.security.SecurityUtils;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.errors.ConfigInvalidException;
 import org.eclipse.jgit.internal.storage.file.FileRepository;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheBuilder;
+import org.eclipse.jgit.dircache.DirCacheEditor;
+import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Config;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.EmptyProgressMonitor;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.StoredConfig;
@@ -42,7 +50,9 @@ import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.FetchConnection;
+import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.SshTransport;
 import org.eclipse.jgit.transport.TagOpt;
 import org.eclipse.jgit.transport.Transport;
@@ -60,14 +70,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads one branch of a Git repository (G3). Only plain Git over HTTPS or SSH
+ * Reads one branch of a Git repository (G3) and adds commits to it (G4). Only plain Git over HTTPS or SSH
  * is used, so GitHub, GitLab, Gitea and Forgejo, hosted or self-hosted, work
- * the same way. Nothing is ever pushed. Always called outside a transaction.
+ * the same way. A push is never forced. Always called outside a transaction.
  */
 @Component
 public class GitRemoteClient {
     private static final Logger log = LoggerFactory.getLogger(GitRemoteClient.class);
     private static final int SOCKET_TIMEOUT_SECONDS = 30;
+    /** Reserved by RFC 2606: never a real mailbox. */
+    private static final String MAIL_DOMAIN = "abada.invalid";
     private static final String LFS_POINTER = "version https://git-lfs.github.com/spec/";
 
     static {
@@ -157,24 +169,149 @@ public class GitRemoteClient {
     public Checkout fetch(Remote remote) {
         requireAllowed(remote.repository());
         return withRepository(remote, (repository, transport, ssh) -> {
-            String ref = "refs/heads/" + remote.branch();
-            transport.setDepth(1);
-            transport.setTagOpt(TagOpt.NO_TAGS);
-            Limits limits = new Limits(repository.getDirectory().toPath(), properties.fetchTimeout(),
-                    properties.maxDownloadBytes());
-            try {
-                transport.fetch(limits, List.of(new RefSpec("+" + ref + ":" + ref)));
-            } catch (org.eclipse.jgit.errors.TransportException exception) {
-                if (limits.stopped != null) throw new GitRemoteException(limits.stopped);
-                throw exception;
-            }
-            if (limits.stopped != null) throw new GitRemoteException(limits.stopped);
-            ObjectId commitId = repository.resolve(ref);
-            if (commitId == null) {
-                throw new GitRemoteException("Branch '" + remote.branch() + "' does not exist in the repository");
-            }
-            return read(repository, commitId);
+            return read(repository, download(repository, transport, remote));
         });
+    }
+
+    /** Checks that the credential may write, without sending anything. */
+    public void requireWritable(Remote remote) {
+        requireAllowed(remote.repository());
+        withRepository(remote, (repository, transport, ssh) -> {
+            try {
+                transport.openPush().close();
+            } catch (IOException exception) {
+                throw new GitRemoteException("The " + credentialName(remote) + " can read this repository but not write "
+                        + "to it. Give it write access, or keep Studio read-only for this project", exception);
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Adds one commit on top of {@code expected} and returns its id, or {@code expected} itself when the branch
+     * already holds these files. Everything else in the repository is kept as it is.
+     *
+     * @param writes file contents by path; null deletes a file
+     * @param editors the people who made the change, the author first
+     */
+    public String push(Remote remote, String expected, Map<String, byte[]> writes, String message,
+            List<String> editors) {
+        requireAllowed(remote.repository());
+        return withRepository(remote, (repository, transport, ssh) -> {
+            ObjectId parent = download(repository, transport, remote);
+            if (!parent.name().equals(expected)) throw new GitPushMovedException();
+            ObjectId commit = commit(repository, parent, writes, message, editors);
+            if (commit.equals(parent)) return expected;
+
+            String ref = "refs/heads/" + remote.branch();
+            RemoteRefUpdate update = new RemoteRefUpdate(repository, commit.name(), commit, ref, false, null, parent);
+            PushResult result;
+            try {
+                result = transport.push(new Limits(repository.getDirectory().toPath(), properties.fetchTimeout(),
+                        Long.MAX_VALUE), List.of(update));
+            } catch (IOException exception) {
+                log.debug("git_push_failed remote={}", remote, exception);
+                throw new GitRemoteException("The changes could not be sent: " + describe(exception, remote)
+                        + ". Check that the " + credentialName(remote) + " may write to the repository", exception);
+            }
+            return switch (result.getRemoteUpdate(ref).getStatus()) {
+                case OK, UP_TO_DATE -> commit.name();
+                case REJECTED_NONFASTFORWARD, REJECTED_REMOTE_CHANGED -> throw new GitPushMovedException();
+                default -> throw new GitRemoteException("The Git server refused the commit on branch '"
+                        + remote.branch() + "'" + reason(result.getRemoteUpdate(ref).getMessage(), result.getMessages())
+                        + ". If the branch is protected, allow this " + credentialName(remote)
+                        + " to push to it or link another branch");
+            };
+        });
+    }
+
+    private static ObjectId commit(Repository repository, ObjectId parent, Map<String, byte[]> writes, String message,
+            List<String> editors) throws IOException {
+        try (ObjectInserter inserter = repository.newObjectInserter(); RevWalk commits = new RevWalk(repository)) {
+            ObjectId parentTree = commits.parseCommit(parent).getTree().getId();
+            DirCache index = DirCache.newInCore();
+            DirCacheBuilder all = index.builder();
+            try (var reader = repository.newObjectReader()) {
+                all.addTree(new byte[0], DirCacheEntry.STAGE_0, reader, parentTree);
+            }
+            all.finish();
+            DirCacheEditor editor = index.editor();
+            for (Map.Entry<String, byte[]> write : writes.entrySet()) {
+                if (write.getValue() == null) {
+                    editor.add(new DirCacheEditor.DeletePath(write.getKey()));
+                    continue;
+                }
+                ObjectId blob = inserter.insert(Constants.OBJ_BLOB, write.getValue());
+                editor.add(new DirCacheEditor.PathEdit(write.getKey()) {
+                    @Override
+                    public void apply(DirCacheEntry entry) {
+                        if (!FileMode.EXECUTABLE_FILE.equals(entry.getFileMode())) {
+                            entry.setFileMode(FileMode.REGULAR_FILE);
+                        }
+                        entry.setObjectId(blob);
+                    }
+                });
+            }
+            editor.finish();
+            ObjectId tree = index.writeTree(inserter);
+            if (tree.equals(parentTree)) return parent;
+
+            java.time.Instant now = java.time.Instant.now();
+            CommitBuilder commit = new CommitBuilder();
+            commit.setTreeId(tree);
+            commit.setParentId(parent);
+            commit.setAuthor(person(editors.getFirst(), now));
+            commit.setCommitter(new PersonIdent("Abada Studio", "studio@" + MAIL_DOMAIN, now, java.time.ZoneOffset.UTC));
+            StringBuilder text = new StringBuilder(message);
+            if (editors.size() > 1) text.append('\n');
+            editors.stream().skip(1).map(name -> person(name, now)).forEach(other -> text.append("Co-authored-by: ")
+                    .append(other.getName()).append(" <").append(other.getEmailAddress()).append(">\n"));
+            commit.setMessage(text.toString());
+            ObjectId id = inserter.insert(commit);
+            inserter.flush();
+            return id;
+        }
+    }
+
+    /** The Abada user name only: an address of a person is never written in a repository. */
+    private static PersonIdent person(String username, java.time.Instant when) {
+        String name = username.replaceAll("[<>\\p{Cntrl}]", " ").strip();
+        String local = name.replaceAll("[^A-Za-z0-9._-]", "-");
+        return new PersonIdent(name.isEmpty() ? "unknown" : name, (local.isEmpty() ? "unknown" : local) + "@"
+                + MAIL_DOMAIN, when, java.time.ZoneOffset.UTC);
+    }
+
+    private static String credentialName(Remote remote) {
+        return remote.authType() == AuthType.SSH_KEY ? "deploy key" : "token";
+    }
+
+    /** What the server says about a refused push, for example that the branch is protected. */
+    private static String reason(String status, String messages) {
+        String text = ((messages == null ? "" : messages) + " " + (status == null ? "" : status))
+                .replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
+        if (text.isEmpty()) return "";
+        return ": " + (text.length() > 300 ? text.substring(0, 300) + "…" : text);
+    }
+
+    private ObjectId download(Repository repository, Transport transport, Remote remote)
+            throws IOException, GitAPIException {
+        String ref = "refs/heads/" + remote.branch();
+        transport.setDepth(1);
+        transport.setTagOpt(TagOpt.NO_TAGS);
+        Limits limits = new Limits(repository.getDirectory().toPath(), properties.fetchTimeout(),
+                properties.maxDownloadBytes());
+        try {
+            transport.fetch(limits, List.of(new RefSpec("+" + ref + ":" + ref)));
+        } catch (org.eclipse.jgit.errors.TransportException exception) {
+            if (limits.stopped != null) throw new GitRemoteException(limits.stopped);
+            throw exception;
+        }
+        if (limits.stopped != null) throw new GitRemoteException(limits.stopped);
+        ObjectId commitId = repository.resolve(ref);
+        if (commitId == null) {
+            throw new GitRemoteException("Branch '" + remote.branch() + "' does not exist in the repository");
+        }
+        return commitId;
     }
 
     private Checkout read(Repository repository, ObjectId commitId) throws IOException {
@@ -253,7 +390,7 @@ public class GitRemoteClient {
                     throw exception;
                 }
             }
-        } catch (GitRemoteException | ApiException exception) {
+        } catch (GitRemoteException | GitPushMovedException | ApiException exception) {
             throw exception;
         } catch (IOException | GitAPIException | RuntimeException exception) {
             log.debug("git_remote_failed remote={}", remote, exception);

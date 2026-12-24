@@ -202,7 +202,10 @@ class SecurityAuthorizationContractTest {
         String body = "{\"repository\":\"https://git.example/loans.git\",\"branch\":\"main\"}";
         assertForbidden(put(link).contentType(MediaType.APPLICATION_JSON).content(body), "tasks");
         assertForbidden(post(link + "/sync"), "tasks");
+        String choice = "{\"files\":{\"processes/loan.apl.yaml\":\"STUDIO\"}}";
+        assertForbidden(post(link + "/resolve").contentType(MediaType.APPLICATION_JSON).content(choice), "tasks");
         for (var anonymous : List.of(get(link), post(link + "/sync"), post(link + "/webhook-secret"),
+                post(link + "/resolve").contentType(MediaType.APPLICATION_JSON).content(choice),
                 put(link).contentType(MediaType.APPLICATION_JSON).content(body), delete(link),
                 get("/v1/git-webhooks/anything"))) {
             mvc.perform(anonymous).andExpect(status().isUnauthorized())

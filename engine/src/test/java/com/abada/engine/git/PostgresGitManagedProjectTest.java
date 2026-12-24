@@ -401,19 +401,19 @@ class PostgresGitManagedProjectTest {
     @Test
     void aWrongAddressBranchOrRepositoryIsRefusedAndTheProjectStaysEditable() throws Exception {
         repo.commit("Not a project", Map.of("README.md", "# Something else"));
-        assertThatThrownBy(() -> links.link(project, new LinkRequest(repo.url(), "nope", null, null, null, null, null)))
+        assertThatThrownBy(() -> links.link(project, new LinkRequest(repo.url(), "nope", null, null, null, null, null, null)))
                 .isInstanceOfSatisfying(ApiException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(ApiErrorCode.GIT_REMOTE_FAILED);
                     assertThat(refused.getMessage()).contains("'nope' does not exist");
                 });
         for (String url : List.of("http://git.internal/loans.git", "https://token@git.internal/loans.git",
                 "git://git.internal/loans.git", "ext::sh -c id")) {
-            assertThatThrownBy(() -> links.link(project, new LinkRequest(url, "main", null, null, null, null, null)))
+            assertThatThrownBy(() -> links.link(project, new LinkRequest(url, "main", null, null, null, null, null, null)))
                     .as(url).isInstanceOfSatisfying(ApiException.class, refused ->
                             assertThat(refused.status()).isEqualTo(HttpStatus.BAD_REQUEST));
         }
         assertThatThrownBy(() -> links.link(project, new LinkRequest("git@git.internal:loans.git", "main",
-                AuthType.SSH_KEY, null, "not a key", null, null)))
+                AuthType.SSH_KEY, null, "not a key", null, null, null)))
                 .hasMessageContaining("private key");
         assertThat(links.get(project).linked()).isFalse();
         documents.create(project, "loan", "", apl("loan", "studio"));
@@ -430,7 +430,7 @@ class PostgresGitManagedProjectTest {
     void onlyAnOwnerLinksAndSecretsNeverComeBack() throws Exception {
         repo.commit("First", Map.of(LOAN, apl("loan", "loan.v1")));
         GitLink created = links.link(project, new LinkRequest(repo.url(), "main", AuthType.HTTPS_TOKEN, "bot",
-                "glpat-very-secret-1234", null, null));
+                "glpat-very-secret-1234", null, null, null));
         assertThat(created.webhookSecret()).hasSize(64);
         assertThat(created.secretHint()).isEqualTo("****1234");
         assertThat(jdbc.queryForMap("select * from project_git_links").values().toString())
@@ -440,9 +440,9 @@ class PostgresGitManagedProjectTest {
 
         // The stored token is kept for the same repository and never follows the project to another one.
         assertThat(links.link(project, new LinkRequest(repo.url(), "main", AuthType.HTTPS_TOKEN, "bot", null, 600,
-                null)).webhookSecret()).isNull();
+                null, null)).webhookSecret()).isNull();
         assertThatThrownBy(() -> links.link(project, new LinkRequest(repo.url() + "/", "main", AuthType.HTTPS_TOKEN,
-                "bot", null, null, null))).hasMessageContaining("access token");
+                "bot", null, null, null, null))).hasMessageContaining("access token");
 
         IdentityContext.set(new Identity(principal("guest").getId(), "guest", List.of()));
         assertThatThrownBy(() -> links.get(project)).hasMessageContaining("not found");
@@ -531,7 +531,7 @@ class PostgresGitManagedProjectTest {
     // ------------------------------------------------------------------ helpers
 
     private LinkRequest request(boolean replaceExisting) {
-        return new LinkRequest(repo.url(), GitFixture.BRANCH, null, null, null, null, replaceExisting);
+        return new LinkRequest(repo.url(), GitFixture.BRANCH, null, null, null, null, replaceExisting, null);
     }
 
     private GitLink link(boolean replaceExisting) {

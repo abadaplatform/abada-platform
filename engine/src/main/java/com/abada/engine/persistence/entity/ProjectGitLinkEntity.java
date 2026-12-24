@@ -9,14 +9,21 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * The Git branch a project follows (G3, V48). Its presence is what makes the
- * project Git-managed: read-only in Studio, changed only by a commit. Every
- * writer locks the row first, so it carries no optimistic version.
+ * The Git branch a project follows (G3, V48; G4, V49). Its presence is what
+ * makes the project Git-managed; its mode says whether Studio is read-only or
+ * sends its changes to the branch. Every writer locks the row first, so it
+ * carries no optimistic version.
  */
 @Entity
 @Table(name = "project_git_links")
 public class ProjectGitLinkEntity {
     public enum AuthType { NONE, HTTPS_TOKEN, SSH_KEY }
+
+    /** READ_ONLY: only commits change the project (G3). TWO_WAY: changes made in Studio become commits too (G4). */
+    public enum Mode { READ_ONLY, TWO_WAY }
+
+    /** What the last error stopped: reading the server, applying a commit, sending one, or a file changed twice. */
+    public enum ErrorKind { UNREACHABLE, REFUSED, PUSH, CONFLICT }
 
     @Id
     @Column(name = "project_id", nullable = false)
@@ -76,6 +83,22 @@ public class ProjectGitLinkEntity {
     private String leaseOwner;
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sync_mode", nullable = false)
+    private Mode mode = Mode.READ_ONLY;
+    @Column(name = "sync_state", columnDefinition = "TEXT")
+    private String syncState;
+    @Column(name = "conflicts", columnDefinition = "TEXT")
+    private String conflicts;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "last_error_kind")
+    private ErrorKind lastErrorKind;
+    @Column(name = "first_edited_at")
+    private Instant firstEditedAt;
+    @Column(name = "edited_at")
+    private Instant editedAt;
+    @Column(name = "edited_by", columnDefinition = "TEXT")
+    private String editedBy;
 
     public String getProjectId() { return projectId; }
     public void setProjectId(String value) { projectId = value; }
@@ -133,4 +156,18 @@ public class ProjectGitLinkEntity {
     public void setLeaseOwner(String value) { leaseOwner = value; }
     public Instant getLeaseExpiresAt() { return leaseExpiresAt; }
     public void setLeaseExpiresAt(Instant value) { leaseExpiresAt = value; }
+    public Mode getMode() { return mode; }
+    public void setMode(Mode value) { mode = value; }
+    public String getSyncState() { return syncState; }
+    public void setSyncState(String value) { syncState = value; }
+    public String getConflicts() { return conflicts; }
+    public void setConflicts(String value) { conflicts = value; }
+    public ErrorKind getLastErrorKind() { return lastErrorKind; }
+    public void setLastErrorKind(ErrorKind value) { lastErrorKind = value; }
+    public Instant getFirstEditedAt() { return firstEditedAt; }
+    public void setFirstEditedAt(Instant value) { firstEditedAt = value; }
+    public Instant getEditedAt() { return editedAt; }
+    public void setEditedAt(Instant value) { editedAt = value; }
+    public String getEditedBy() { return editedBy; }
+    public void setEditedBy(String value) { editedBy = value; }
 }
