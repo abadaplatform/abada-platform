@@ -266,6 +266,9 @@ variables, and the same providers serve Insight and APL authoring.
   so rc.7 env files keep working.
 - The worker logs where its credentials come from
   (`agent_credentials_loaded source=engine providers=...`), never a key.
+- `ABADA_LLM_OPENROUTER_DATA_COLLECTION` (`deny` by default) keeps OpenRouter
+  calls on hosts that do not collect data. Set the same value on the engine;
+  see [AI providers](ai-providers.md#openrouter-only-hosts-that-do-not-collect-data).
 
 ## Model allow-list
 

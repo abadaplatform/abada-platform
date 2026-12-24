@@ -47,6 +47,31 @@ Anthropic is reached through its OpenAI SDK compatibility endpoint. OpenRouter
 requests carry the `HTTP-Referer`/`X-Title` headers when
 `ABADA_LLM_OPENROUTER_ENABLED` is true (default).
 
+### OpenRouter: only hosts that do not collect data
+
+OpenRouter passes each call to one of the companies that host the model. Left
+to its default, it accepts hosts that store prompts or train on them. Abada
+therefore sends `"provider": {"data_collection": "deny"}` with every OpenRouter
+call, from the engine and from the agent worker: OpenRouter then uses only
+hosts that do not collect user data. The rule also applies when OpenRouter's
+address is saved under the `openai-compatible` type.
+
+| `ABADA_LLM_OPENROUTER_DATA_COLLECTION` | Effect |
+| --- | --- |
+| `deny` (default, also when empty) | Only hosts that do not collect user data |
+| `allow` | Abada sends no preference; OpenRouter's default and your account's privacy settings decide |
+
+Any other value stops the engine or the worker at startup. The engine and the
+worker each read the variable: `compose.yaml` passes it to both, and the Helm
+chart sets both from `ai.openRouterDataCollection`. Fewer hosts can mean a
+higher price or less spare capacity. When a model has no acceptable host,
+OpenRouter answers 404 and Abada's error names this setting; nothing falls back
+to a refused host.
+
+The policy of each host is what OpenRouter declares; Abada does not check it.
+For a stricter rule, turn on zero data retention in your OpenRouter account's
+privacy settings.
+
 ## Saving a provider: tested first
 
 A provider is saved only after it answers. When a save changes what a call

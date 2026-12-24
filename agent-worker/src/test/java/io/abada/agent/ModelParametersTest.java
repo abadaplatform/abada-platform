@@ -29,6 +29,7 @@ class ModelParametersTest {
 
     private final List<JsonNode> requests = new ArrayList<>();
     private HttpServer server;
+    private OpenRouterDataCollection dataCollection = OpenRouterDataCollection.DENY;
 
     @AfterEach
     void stopServer() {
@@ -120,9 +121,59 @@ class ModelParametersTest {
         assertTrue(failure.getMessage().contains("700"), failure.getMessage());
     }
 
-    private static WorkerConfig config() {
+    @Test
+    void openRouterIsAskedForHostsThatDoNotCollectData() throws Exception {
+        gateway("openrouter", 200, ANSWER).execute(work("deepseek/deepseek-v4-flash"), Map.of());
+
+        assertEquals(JSON.readTree("{\"data_collection\":\"deny\"}"), requests.getFirst().path("provider"));
+    }
+
+    @Test
+    void theOpenRouterRuleCanBeLifted() throws Exception {
+        dataCollection = OpenRouterDataCollection.ALLOW;
+        gateway("openrouter", 200, ANSWER).execute(work("deepseek/deepseek-v4-flash"), Map.of());
+
+        assertFalse(requests.getFirst().has("provider"));
+    }
+
+    @Test
+    void otherProvidersGetNoRoutingPreference() throws Exception {
+        gateway("deepseek", 200, ANSWER).execute(work("deepseek-chat"), Map.of());
+
+        assertFalse(requests.getFirst().has("provider"));
+    }
+
+    @Test
+    void openRouterIsRecognisedByItsAddressToo() {
+        assertTrue(OpenRouterDataCollection.isOpenRouter("openai-compatible", URI.create("https://openrouter.ai/api/v1")));
+        assertTrue(OpenRouterDataCollection.isOpenRouter("openai-compatible", URI.create("https://eu.openrouter.ai/api/v1")));
+        assertFalse(OpenRouterDataCollection.isOpenRouter("openai-compatible", URI.create("https://notopenrouter.ai/v1")));
+    }
+
+    @Test
+    void aModelWithoutAnAcceptableHostNamesTheSetting() throws Exception {
+        AgentGateway gateway = gateway("openrouter", 404,
+                error("No allowed providers are available for the selected model."));
+
+        var failure = assertThrows(AgentGateway.AgentModelNotFoundException.class,
+                () -> gateway.execute(work("deepseek/deepseek-v4-flash"), Map.of()));
+
+        assertTrue(failure.getMessage().contains("ABADA_LLM_OPENROUTER_DATA_COLLECTION=allow"), failure.getMessage());
+    }
+
+    @Test
+    void theOpenRouterRuleIsStrictUnlessAllowIsSpelledOut() {
+        assertEquals(OpenRouterDataCollection.DENY, OpenRouterDataCollection.parse(null));
+        assertEquals(OpenRouterDataCollection.DENY, OpenRouterDataCollection.parse(" "));
+        assertEquals(OpenRouterDataCollection.ALLOW, OpenRouterDataCollection.parse("Allow"));
+        assertThrows(IllegalArgumentException.class, () -> OpenRouterDataCollection.parse("true"));
+    }
+
+    private WorkerConfig config() {
         return new WorkerConfig(URI.create("http://engine.invalid"), "", null, "", "", null, "", null, "",
-                "gemini-3.6-flash", "w", Duration.ofSeconds(1), Duration.ofSeconds(30), 1, Set.of());
+                "gemini-3.6-flash", "w", Set.of(), Duration.ofSeconds(1), Duration.ofSeconds(30), 1, Set.of(), Set.of(),
+                WorkerConfig.DEFAULT_MAX_TIMEOUT, WorkerConfig.StructuredOutput.JSON_OBJECT,
+                WorkerConfig.DEFAULT_STARTUP_RETRY_BUDGET, WorkerConfig.DEFAULT_CREDENTIALS_TTL, dataCollection);
     }
 
     private static AgentWorkDescriptor work(String model) {
