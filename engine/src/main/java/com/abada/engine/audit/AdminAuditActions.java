@@ -23,6 +23,10 @@ public final class AdminAuditActions {
     public static final String PROJECT_ARCHIVE = "project.archive";
     public static final String PROJECT_RESTORE = "project.restore";
     public static final String PROJECT_IMPORT = "project.import";
+    public static final String PROJECT_GIT_LINK = "project.git.link";
+    public static final String PROJECT_GIT_UNLINK = "project.git.unlink";
+    public static final String PROJECT_GIT_WEBHOOK_ROTATE = "project.git.webhook.rotate";
+    public static final String PROJECT_GIT_SYNC = "project.git.sync";
     public static final String PROJECT_MEMBER_PUT = "project.member.put";
     public static final String PROJECT_MEMBER_REMOVE = "project.member.remove";
     public static final String PROJECT_WORKER_PUT = "project.worker.put";
@@ -84,6 +88,11 @@ public final class AdminAuditActions {
             new Route("POST", "/v1/projects/{projectId}/insight/proposals/{proposalId}/reviews", PROPOSAL_REVIEW,
                     TARGET_PROPOSAL, "proposalId"),
             new Route("POST", "/v1/projects/{projectId}/import", PROJECT_IMPORT, TARGET_PROJECT, "projectId"),
+            new Route("PUT", "/v1/projects/{projectId}/git-link", PROJECT_GIT_LINK, TARGET_PROJECT, "projectId"),
+            new Route("DELETE", "/v1/projects/{projectId}/git-link", PROJECT_GIT_UNLINK, TARGET_PROJECT, "projectId"),
+            new Route("POST", "/v1/projects/{projectId}/git-link/webhook-secret", PROJECT_GIT_WEBHOOK_ROTATE,
+                    TARGET_PROJECT, "projectId"),
+            new Route("POST", "/v1/projects/{projectId}/git-link/sync", PROJECT_GIT_SYNC, TARGET_PROJECT, "projectId"),
             new Route("POST", "/v1/projects/{projectId}/documents/{documentId}/deploy", PROCESS_DEPLOY,
                     TARGET_DOCUMENT, "documentId"),
             new Route("POST", "/v1/projects/{projectId}/processes/{key}/versions/{version}/rollback",
@@ -100,6 +109,7 @@ public final class AdminAuditActions {
     /** Every action, for the Studio filter. */
     public static final List<String> ALL = List.of(USER_CREATE, USER_UPDATE, USER_GROUP_ASSIGN, USER_GROUP_REVOKE,
             GROUP_CREATE, PROJECT_CREATE, PROJECT_UPDATE, PROJECT_ARCHIVE, PROJECT_RESTORE, PROJECT_IMPORT,
+            PROJECT_GIT_LINK, PROJECT_GIT_UNLINK, PROJECT_GIT_WEBHOOK_ROTATE, PROJECT_GIT_SYNC,
             PROJECT_MEMBER_PUT, PROJECT_MEMBER_REMOVE, PROJECT_WORKER_PUT, AI_PROVIDER_SAVE, AI_PROVIDER_DELETE,
             TOOL_CREDENTIAL_SAVE, TOOL_CREDENTIAL_DELETE, EVIDENCE_POLICY_UPDATE, FILE_POLICY_UPDATE, INSIGHT_POLICY_UPDATE,
             PROCESS_DEPLOY, PROCESS_ROLLBACK, PROPOSAL_REVIEW, PROPOSAL_ADOPT, AUDIT_READ);

@@ -1,0 +1,204 @@
+package com.abada.engine.git;
+
+import static com.abada.engine.git.GitFixture.apl;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.abada.engine.AbadaEngineApplication;
+import com.abada.engine.api.ApiErrorCode;
+import com.abada.engine.api.ApiException;
+import com.abada.engine.core.versioning.DefinitionVersionService;
+import com.abada.engine.git.GitLinkService.GitLink;
+import com.abada.engine.git.GitLinkService.LinkRequest;
+import com.abada.engine.git.GitLinkService.Status;
+import com.abada.engine.git.GitSyncWorker.Outcome;
+import com.abada.engine.persistence.entity.ProjectGitLinkEntity.AuthType;
+import com.abada.engine.project.ProjectConstants;
+import com.abada.engine.security.Identity;
+import com.abada.engine.security.IdentityContext;
+import com.abada.engine.util.DatabaseTestHelper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/** Git sync G3 against a real self-hosted Git server: private repository, token, deploy key and webhook. */
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = AbadaEngineApplication.class,
+        properties = { "abada.git.sync.enabled=false", "abada.git.allowed-schemes=http,https,ssh",
+                "abada.git.allowed-hosts=localhost" })
+@ActiveProfiles("test")
+class SelfHostedGitServerTest {
+    private static final String LOAN = "processes/loan.apl.yaml";
+    private static final String PASSWORD = "local-test-only-1";
+
+    @Container
+    private static final GenericContainer<?> GITEA = new GenericContainer<>("gitea/gitea:1.24")
+            .withEnv("GITEA__security__INSTALL_LOCK", "true")
+            .withEnv("GITEA__webhook__ALLOWED_HOST_LIST", "*")
+            .withExtraHost("engine.internal", "host-gateway")
+            .withExposedPorts(3000, 22)
+            .waitingFor(Wait.forHttp("/api/healthz").forPort(3000).withStartupTimeout(Duration.ofMinutes(2)));
+
+    private static String token;
+
+    @Autowired GitLinkService links;
+    @Autowired GitSyncWorker worker;
+    @Autowired DefinitionVersionService versions;
+    @Autowired DatabaseTestHelper database;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper json;
+    @LocalServerPort int port;
+    @TempDir Path temp;
+
+    private final String project = ProjectConstants.DEFAULT_PROJECT_ID;
+    private GitFixture repo;
+    private String name;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        database.cleanup();
+        IdentityContext.set(new Identity(null, "root", List.of("abada-admin")));
+        if (token == null) {
+            var created = GITEA.execInContainer("su", "git", "-c", "gitea admin user create --admin --username dev"
+                    + " --password " + PASSWORD + " --email dev@example.test --must-change-password=false");
+            assertThat(created.getExitCode()).as(created.getStderr()).isZero();
+            token = api("POST", "/users/dev/tokens", "{\"name\":\"t\",\"scopes\":[\"all\"]}").get("sha1").asText();
+        }
+        name = "loans-" + System.nanoTime();
+        api("POST", "/user/repos", "{\"name\":\"" + name + "\",\"private\":true}");
+        repo = new GitFixture(Files.createDirectory(temp.resolve("work")));
+    }
+
+    @AfterEach
+    void tearDown() {
+        repo.close();
+        IdentityContext.clear();
+    }
+
+    @Test
+    void aPushToAPrivateRepositoryIsDeployedThroughItsSignedWebhook() throws Exception {
+        String first = push("First", "loan.v1");
+        assertThatThrownBy(() -> links.link(project, https(AuthType.NONE, null)))
+                .satisfies(SelfHostedGitServerTest::refusedByTheServer);
+        assertThatThrownBy(() -> links.link(project, https(AuthType.HTTPS_TOKEN, "wrong-token")))
+                .satisfies(SelfHostedGitServerTest::refusedByTheServer).hasMessageNotContaining("wrong-token");
+
+        GitLink link = links.link(project, https(AuthType.HTTPS_TOKEN, token));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.APPLIED);
+        assertThat(versions.versions(project, "loan").getFirst().source().commit()).isEqualTo(first);
+
+        api("POST", "/repos/dev/" + name + "/hooks", json.writeValueAsString(Map.of("type", "gitea", "active", true,
+                "events", List.of("push"), "config", Map.of("content_type", "json", "secret", link.webhookSecret(),
+                        "url", "http://engine.internal:" + port + link.webhookPath()))));
+        String second = push("Second", "loan.v2");
+        // Not due for minutes: only the server's signed call can make this link due.
+        Outcome outcome = null;
+        for (int i = 0; i < 100 && outcome == null; i++) {
+            outcome = worker.runOnce("a");
+            if (outcome == null) Thread.sleep(100);
+        }
+        assertThat(outcome).isEqualTo(Outcome.APPLIED);
+        assertThat(versions.versions(project, "loan").getFirst().source().commit()).isEqualTo(second);
+    }
+
+    @Test
+    void aReadOnlyDeployKeyWorksOverSshAndAnotherServerKeyIsRefused() throws Exception {
+        String first = push("First", "loan.v1");
+        String url = "ssh://git@localhost:" + GITEA.getMappedPort(22) + "/dev/" + name + ".git";
+        String key = deployKey("deploy", true);
+        String stranger = deployKey("stranger", false);
+        assertThatThrownBy(() -> links.link(project, ssh(url, stranger))).satisfies(SelfHostedGitServerTest::refusedByTheServer);
+
+        GitLink link = links.link(project, ssh(url, key));
+        assertThat(link.hostKeyFingerprint()).startsWith("SHA256:");
+        assertThat(GITEA.execInContainer("sh", "-c", "for f in /data/ssh/ssh_host_*.pub; do ssh-keygen -lf $f; done")
+                .getStdout()).contains(link.hostKeyFingerprint());
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.APPLIED);
+        assertThat(links.get(project).commit()).isEqualTo(first);
+
+        push("Second", "loan.v2");
+        String other = GITEA.execInContainer("cat", "/tmp/stranger.pub").getStdout().strip();
+        jdbc.update("update project_git_links set ssh_host_key = ?", other.substring(0, other.lastIndexOf(' ')));
+        links.requestSync(project);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.UNREACHABLE);
+        assertThat(links.get(project).status()).isEqualTo(Status.FAILED);
+        assertThat(links.get(project).error().message()).contains("SSH key of the Git server changed");
+        assertThat(versions.versions(project, "loan")).hasSize(1);
+
+        // Saving the key again is how an owner accepts the new server key.
+        links.link(project, ssh(url, key));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.APPLIED);
+        assertThat(versions.versions(project, "loan")).hasSize(2);
+    }
+
+    private static void refusedByTheServer(Throwable refused) {
+        assertThat(refused).isInstanceOfSatisfying(ApiException.class, exception ->
+                assertThat(exception.code()).isEqualTo(ApiErrorCode.GIT_REMOTE_FAILED));
+    }
+
+    private String deployKey(String file, boolean register) throws Exception {
+        var made = GITEA.execInContainer("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", file, "-f",
+                "/tmp/" + file);
+        assertThat(made.getExitCode()).as(made.getStderr()).isZero();
+        if (register) {
+            api("POST", "/repos/dev/" + name + "/keys", json.writeValueAsString(Map.of("title", file, "read_only",
+                    true, "key", GITEA.execInContainer("cat", "/tmp/" + file + ".pub").getStdout().strip())));
+        }
+        return GITEA.execInContainer("cat", "/tmp/" + file).getStdout();
+    }
+
+    private LinkRequest https(AuthType type, String secret) {
+        return new LinkRequest(httpUrl(), "main", type, null, secret, null, null);
+    }
+
+    private static LinkRequest ssh(String url, String key) {
+        return new LinkRequest(url, "main", AuthType.SSH_KEY, null, key, null, null);
+    }
+
+    private String httpUrl() {
+        return "http://localhost:" + GITEA.getMappedPort(3000) + "/dev/" + name + ".git";
+    }
+
+    private String push(String message, String topic) throws Exception {
+        String commit = repo.commit(message, Map.of(LOAN, apl("loan", topic)));
+        repo.git.push().setRemote(httpUrl()).setRefSpecs(new RefSpec("refs/heads/main:refs/heads/main"))
+                .setCredentialsProvider(new UsernamePasswordCredentialsProvider("dev", token)).call();
+        return commit;
+    }
+
+    private JsonNode api(String method, String path, String body) throws Exception {
+        String basic = Base64.getEncoder().encodeToString(("dev:" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+        HttpResponse<String> response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(
+                        "http://localhost:" + GITEA.getMappedPort(3000) + "/api/v1" + path))
+                .header("Authorization", "Basic " + basic).header("Content-Type", "application/json")
+                .method(method, HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(path + " " + response.body()).isBetween(200, 299);
+        return new ObjectMapper().readTree(response.body());
+    }
+}

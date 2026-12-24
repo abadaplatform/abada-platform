@@ -104,6 +104,14 @@ abada:
     require-tls: ${ABADA_FILES_REQUIRE_TLS:false}
     max-file-bytes: ${ABADA_FILES_MAX_FILE_BYTES:10485760}
     max-task-bytes: ${ABADA_FILES_MAX_TASK_BYTES:52428800}
+  # Git-managed projects (G3): only a project an owner links to a branch is concerned.
+  git:
+    # Add http only for a Git server without TLS on a network you trust.
+    allowed-schemes: ${ABADA_GIT_ALLOWED_SCHEMES:https,ssh}
+    # Host names projects may link to, comma-separated; empty allows every host.
+    allowed-hosts: ${ABADA_GIT_ALLOWED_HOSTS:}
+    fetch-timeout: ${ABADA_GIT_FETCH_TIMEOUT:2m}
+    max-download-bytes: ${ABADA_GIT_MAX_DOWNLOAD_BYTES:268435456}
   identity:
     admin:
       url: ${ABADA_KEYCLOAK_URL:}

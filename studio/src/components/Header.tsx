@@ -39,6 +39,8 @@ interface HeaderProps {
   activeProject?: Project;
   onOpenProjects?: () => void;
   readOnlyInstance?: boolean;
+  /** Deployment comes from the project's Git branch; the button only starts the deployed version. */
+  gitManaged?: boolean;
 }
 
 /** Clean file identifier: process name only, no format/version pill noise. */
@@ -64,6 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeProject,
   onOpenProjects,
   readOnlyInstance = false,
+  gitManaged = false,
 }) => {
   return (
     <TooltipProvider delayDuration={0}>
@@ -151,13 +154,14 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </UITooltip>
 
-              <UITooltip content="Deploy & Start — save the APL, publish an immutable engine definition and create a live process instance">
+              <UITooltip content={gitManaged ? 'Start — create a live instance of the deployed version; new versions come from the Git branch'
+                : 'Deploy & Start — save the APL, publish an immutable engine definition and create a live process instance'}>
                 <button
                   type="button"
                   data-cuelume-tap
                   onClick={onDeploy}
                   disabled={isDeploying}
-                  aria-label="Deploy & Start"
+                  aria-label={gitManaged ? 'Start' : 'Deploy & Start'}
                   className={`text-xs font-semibold px-2.5 xl:px-4 py-1.5 rounded-lg transition-all flex shrink-0 items-center gap-2 ${
                     isDeploying
                       ? 'bg-mineral-teal/50 text-charcoal cursor-not-allowed'
@@ -165,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({
                   }`}
                 >
                   {isDeploying ? <><RotateCcw className="w-3.5 h-3.5 animate-spin" /><span className="hidden xl:inline">Starting…</span></>
-                    : <><CheckCircle2 className="w-3.5 h-3.5" /><span className="hidden xl:inline">Deploy & Start</span></>}
+                    : <><CheckCircle2 className="w-3.5 h-3.5" /><span className="hidden xl:inline">{gitManaged ? 'Start' : 'Deploy & Start'}</span></>}
                 </button>
               </UITooltip>
             </>

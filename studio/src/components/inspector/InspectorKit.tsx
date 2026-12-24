@@ -1,5 +1,5 @@
 import React, { useContext, useId, useState } from 'react';
-import { ActiveSection, SectionScope } from './sectionScope';
+import { ActiveSection, ReadOnlyFields, SectionScope } from './sectionScope';
 import { AnimatePresence, m } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
 import type { AplValidationIssue } from '@/api/apl';
@@ -68,7 +68,8 @@ export const Section: React.FC<{
   const [open, setOpen] = useState(() => readOpen(key, defaultOpen));
   const bodyId = useId();
   const variants = useMotionVariants(enterExit);
-  const shown = open || issues.some((issue) => issue.severity === 'ERROR');
+  const readOnly = useContext(ReadOnlyFields);
+  const shown = readOnly || open || issues.some((issue) => issue.severity === 'ERROR');
   const toggle = () => {
     setOpen(!shown);
     writeOpen(key, !shown);

@@ -11,6 +11,8 @@ interface AplEditorProps {
   onApply: (workflow: WorkflowFile) => void;
   /** The Diagram / APL YAML switch, shown in the header. */
   modeSwitch?: React.ReactNode;
+  /** The source can be read and copied, not changed (a Git-managed project). */
+  readOnly?: boolean;
 }
 
 type EngineCheck =
@@ -83,7 +85,7 @@ const HighlightedYaml: React.FC<{
   </pre>
 );
 
-export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwitch }) => {
+export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwitch, readOnly = false }) => {
   const canonicalSource = useMemo(() => stringifyAPLYaml(workflowToAPL(workflow)), [workflow]);
   const [source, setSource] = useState(canonicalSource);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +157,7 @@ export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwi
   };
 
   const apply = async () => {
+    if (readOnly) return;
     const { document, error: syntaxError } = parseLocally(source);
     if (!document) {
       setError(syntaxError ?? 'APL source is empty');
@@ -224,6 +227,7 @@ export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwi
               <Plus className="w-3 h-3" />
             </button>
           </div>
+          {readOnly ? <span className="text-[11px] text-sand">Read-only: managed by Git</span> : <>
           <button onClick={() => { setSource(canonicalSource); setError(null); }}
             className="px-2.5 py-1.5 rounded-lg border border-hairline text-[11px] text-sand hover:text-linen flex items-center gap-1.5">
             <RotateCcw className="w-3 h-3" /> Reset
@@ -232,6 +236,7 @@ export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwi
             className="px-3 py-1.5 rounded-lg bg-saffron text-charcoal text-[11px] font-semibold flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" /> Apply to diagram
           </button>
+          </>}
         </div>
       </div>
 
@@ -256,13 +261,14 @@ export const AplEditor: React.FC<AplEditorProps> = ({ workflow, onApply, modeSwi
           <textarea
             ref={editorRef}
             value={source}
+            readOnly={readOnly}
             onChange={(event) => { setSource(event.target.value); setError(null); }}
             onScroll={(event) => syncScroll(event.currentTarget)}
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault(); void apply();
               }
-              if (event.key === 'Tab') {
+              if (event.key === 'Tab' && !readOnly) {
                 event.preventDefault();
                 const target = event.currentTarget;
                 // insertText goes through the browser's edit history, so the

@@ -85,7 +85,11 @@ export async function fetchFileBlob(projectId: string, fileId: string): Promise<
 
 /** Saves a file under its name. */
 export async function downloadFile(projectId: string, fileId: string, name: string): Promise<void> {
-  const blob = await fetchFileBlob(projectId, fileId);
+  saveBlob(await fetchFileBlob(projectId, fileId), name);
+}
+
+/** Lets the browser save `blob` as a file. */
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

@@ -1,6 +1,7 @@
 package com.abada.engine.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -193,6 +194,24 @@ class SecurityAuthorizationContractTest {
         mvc.perform(get("/v1/projects/someone-elses-project/files/00000000-0000-4000-8000-000000000000")
                         .header("Authorization", "Bearer tasks"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void linkingAGitBranchNeedsTheRightToDeployAndOnlyTheWebhookIsAnonymous() throws Exception {
+        String link = "/v1/projects/default/git-link";
+        String body = "{\"repository\":\"https://git.example/loans.git\",\"branch\":\"main\"}";
+        assertForbidden(put(link).contentType(MediaType.APPLICATION_JSON).content(body), "tasks");
+        assertForbidden(post(link + "/sync"), "tasks");
+        for (var anonymous : List.of(get(link), post(link + "/sync"), post(link + "/webhook-secret"),
+                put(link).contentType(MediaType.APPLICATION_JSON).content(body), delete(link),
+                get("/v1/git-webhooks/anything"))) {
+            mvc.perform(anonymous).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        }
+        // Reaches the controller, which refuses it without telling whether the link exists.
+        mvc.perform(post("/v1/git-webhooks/unknown").header("X-Gitlab-Token", "guess").content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("webhook")));
     }
 
     @Test

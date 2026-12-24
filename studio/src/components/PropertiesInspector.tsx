@@ -9,7 +9,7 @@ import { kindOf, kindSpec } from '@/features/designer/nodes/nodeCatalog';
 import { NodeGlyph } from '@/features/designer/nodes/shapes';
 import { LoopEditor } from '@/components/inspector/RouteEditors';
 import { Field, FieldIssues, Section } from '@/components/inspector/InspectorKit';
-import { SectionScope } from '@/components/inspector/sectionScope';
+import { ReadOnlyFields, SectionScope } from '@/components/inspector/sectionScope';
 import { INPUT, TEXTAREA } from '@/components/inspector/fieldStyles';
 import type { NodeEditorProps } from '@/components/inspector/nodeEditor';
 import { editorPropsFor } from '@/components/inspector/editorProps';
@@ -39,6 +39,8 @@ interface PropertiesInspectorProps {
   projectId?: string;
   /** Engine validation issues about the selected node, or about the process when none is selected. */
   issues?: AplValidationIssue[];
+  /** Shows the values without letting them change (a Git-managed project). */
+  readOnly?: boolean;
 }
 
 /** The editor for each kind of node; every one reads the same props. */
@@ -71,6 +73,13 @@ const hasConfig = (node: WorkflowNode): boolean => {
   }
 };
 
+/** A disabled fieldset turns off every control in it, present and future. */
+const Fields: React.FC<{ readOnly: boolean; children: React.ReactNode }> = ({ readOnly, children }) => (
+  <ReadOnlyFields.Provider value={readOnly}>
+    <fieldset disabled={readOnly} className={`m-0 min-w-0 border-0 p-0 ${readOnly ? 'opacity-60' : ''}`}>{children}</fieldset>
+  </ReadOnlyFields.Provider>
+);
+
 const IdChip: React.FC<{ id: string; what?: string }> = ({ id, what = 'node id' }) => {
   const [copied, setCopied] = useState(false);
   return (
@@ -97,6 +106,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   projectId,
   issues = [],
   openEditorRequest,
+  readOnly = false,
 }) => {
   const [dialog, setDialog] = useState<{ nodeId: string; section?: string } | null>(null);
   useEffect(() => {
@@ -121,8 +131,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
         </header>
         {workflow && (
           <SectionScope.Provider value="process">
-            <ProcessEditor workflow={workflow} issues={issues}
-              update={(patch) => onUpdateWorkflow?.((wf) => ({ ...wf, ...patch }))} />
+            <Fields readOnly={readOnly}>
+              <ProcessEditor workflow={workflow} issues={issues}
+                update={(patch) => onUpdateWorkflow?.((wf) => ({ ...wf, ...patch }))} />
+            </Fields>
           </SectionScope.Provider>
         )}
       </aside>
@@ -142,7 +154,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const editorProps: NodeEditorProps = {
     ...editorPropsFor({ node: selectedNode, workflow, projectId, issues, update: onUpdateNode, updateWorkflow: onUpdateWorkflow }),
     // The dialog needs the whole process (its draft) and a way to write it back.
-    openFullEditor: workflow && onUpdateWorkflow
+    openFullEditor: workflow && onUpdateWorkflow && !readOnly
       ? (section?: string) => setDialog({ nodeId: selectedNode.id, section })
       : undefined,
   };
@@ -163,6 +175,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
         </header>
 
         <SectionScope.Provider value={kind}>
+          <Fields readOnly={readOnly}>
           <div className="space-y-3 p-4">
             <div className="space-y-3">
               <Field label="Name" htmlFor="node-title" help="Shown on the canvas and in Operations.">
@@ -201,6 +214,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               </Section>
             )}
           </div>
+          </Fields>
         </SectionScope.Provider>
       </aside>
       <AgentEditorDialog nodeId={dialogNodeId} section={dialog?.section} workflow={workflow} projectId={projectId}

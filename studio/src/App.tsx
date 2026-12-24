@@ -10,7 +10,8 @@ import { SimulationPanel } from '@/components/SimulationPanel';
 import { NewWorkflowModal } from '@/components/NewWorkflowModal';
 import { ProcessDetailsModal } from '@/components/ProcessDetailsModal';
 import { SettingsPanel } from '@/components/SettingsPanel';
-import { ProjectDialog } from '@/components/ProjectDialog';
+import { GitManagedBanner } from '@/components/git/GitManagedBanner';
+import { ProjectDialog, type ProjectDialogTab } from '@/components/ProjectDialog';
 import { SignInGate } from '@/components/SignInGate';
 import { switchDirection, type StudioView } from '@/lib/studioViews';
 import { AIDiffModal } from '@/features/designer/AIDiffModal';
@@ -91,6 +92,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
   const [showDeployDialog, setShowDeployDialog] = useState(false);
+  const [projectDialogTab, setProjectDialogTab] = useState<ProjectDialogTab>('open');
   const [diffSnapshot, setDiffSnapshot] = useState<WorkflowDiffSnapshot | null>(null);
   const [insightDialog, setInsightDialog] = useState<null | { state: 'loading' | 'empty' | 'error'; message?: string }>(null);
   const [insightEvidenceRunning, setInsightEvidenceRunning] = useState(false);
@@ -101,7 +103,8 @@ export default function App() {
     showProjects, setShowProjects, treeRefreshKey, setTreeRefreshKey,
     openProject, updateActiveWorkflow, recordHistory, replaceWorkflow, undo, redo, canUndo, canRedo,
     processesRootId, persistedProcessKeys,
-    workspaceStatus, workspaceError, retryWorkspace
+    workspaceStatus, workspaceError, retryWorkspace,
+    gitLink, setGitLink, gitManaged
   } = useProjectWorkspace(authenticated);
 
   const {
@@ -215,6 +218,10 @@ export default function App() {
    * (`asNew` opens it as a new process). Replacing a process is one undo step.
    */
   const handleApplyApl = (workflow: WorkflowFile, authoring?: { replaceWorkflowId?: string; asNew: boolean }) => {
+    if (gitManaged) {
+      showToast('error', 'This project is managed by Git. Change its files in the repository.');
+      return activeWorkflowId;
+    }
     const targetId = authoring?.replaceWorkflowId || activeWorkflowId;
     const persistedTarget = workflows.find((item) => item.id === targetId && item.documentId);
     const immutableProcessKey = persistedTarget?.documentId
@@ -252,6 +259,7 @@ export default function App() {
 
   const handleApplyDraft = (draft: WorkflowFile) => {
     if (!authoringWorkspace) return;
+    if (gitManaged) return void showToast('error', 'This project is managed by Git. Change its files in the repository.');
     // A new draft gets its document id when it is first saved, possibly while the workspace was
     // open: the process to replace is then the one still open on the canvas.
     const opened = authoringWorkspace.replaceWorkflowId;
@@ -412,7 +420,9 @@ export default function App() {
       if (reviewed.status === 'ADOPTED') {
         updateActiveWorkflow((wf) => ({ ...wf, nodes: diffSnapshot.proposedNodes, edges: diffSnapshot.proposedEdges, version: String(reviewed.adoptedVersion || wf.version), fileType: 'apl' }));
       }
-      showToast('success', `Optimization reviewed. Status: ${reviewed.status}.`);
+      showToast('success', reviewed.status === 'APPROVED'
+        ? 'Optimization approved. Download its patch in Insight and apply it in the repository.'
+        : `Optimization reviewed. Status: ${reviewed.status}.`);
       setDiffSnapshot(null);
     } catch (err) {
       showToast('error', 'Failed to review optimization proposal.');
@@ -430,11 +440,19 @@ export default function App() {
     }
   };
 
+  /** The version of the open process that new instances use. */
+  const deployedVersion = async () => {
+    const processKey = currentWorkflow.processKey ?? '';
+    const current = (await EngineAPI.getVersions(activeProject?.id ?? '', processKey)).find((version) => version.current);
+    if (!current) throw new Error('This process is not deployed yet.');
+    return { processKey, version: current.version };
+  };
+
   const handleDeploy = async (payload: Record<string, unknown>) => {
     if (isDeploying) return;
     setIsDeploying(true);
     setShowLogPanel(true);
-    setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-1`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Deployment Compiler', nodeType: 'event', status: 'info', message: 'Validating and deploying native abada.io/v1 APL...' }]);
+    setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-1`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Deployment Compiler', nodeType: 'event', status: 'info', message: gitManaged ? 'Starting the version deployed from Git...' : 'Validating and deploying native abada.io/v1 APL...' }]);
     try {
       // The engine validates exactly as it deploys; errors block here with node-level detail.
       const validation = await AplAPI.validate(stringifyAPLYaml(workflowToAPL(currentWorkflow)));
@@ -450,7 +468,7 @@ export default function App() {
         if (!providerStatus.configured) throw new Error(missingProviderMessage(providerStatus.unconfiguredModels));
       }
       let deployWorkflow = currentWorkflow;
-      if (activeProject) {
+      if (activeProject && !gitManaged) {
         const wasDraft = !currentWorkflow.documentId;
         const saved = currentWorkflow.documentId ? await ProjectAPI.saveDocument(activeProject.id, currentWorkflow) : await ProjectAPI.createDocument(activeProject.id, currentWorkflow, currentWorkflow.description || '', { folderId: currentWorkflow.folderId ?? null, fileName: currentWorkflow.fileName ?? null });
         deployWorkflow = { ...currentWorkflow, id: saved.id, documentId: saved.id, revision: saved.revision, updatedAt: saved.updatedAt };
@@ -458,8 +476,9 @@ export default function App() {
         if (wasDraft) setActiveWorkflowId(saved.id);
         setTreeRefreshKey((value) => value + 1);
       }
-      const response = activeProject ? await ProjectAPI.deployDocument(activeProject.id, deployWorkflow) : await EngineAPI.deployWorkflow(currentWorkflow);
-      if (activeProject && deployWorkflow.documentId) {
+      // A Git-managed project deploys from its branch; here the version in service is started.
+      const response = gitManaged ? await deployedVersion() : activeProject ? await ProjectAPI.deployDocument(activeProject.id, deployWorkflow) : await EngineAPI.deployWorkflow(currentWorkflow);
+      if (activeProject && !gitManaged && deployWorkflow.documentId) {
         const refreshedDocument = (await ProjectAPI.documents(activeProject.id))
           .find((document) => document.id === deployWorkflow.documentId);
         if (refreshedDocument) {
@@ -474,10 +493,11 @@ export default function App() {
       }
       const { processInstanceId } = await EngineAPI.startProcess(response.processKey, payload, activeProject?.id);
       const instance = await EngineAPI.getInstance(processInstanceId, activeProject?.id);
-      setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-2`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Abada Engine', nodeType: 'event', status: 'success', message: `Deployed [${response.processKey}] v${response.version} and started live instance ${processInstanceId}.` }]);
+      setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-2`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Abada Engine', nodeType: 'event', status: 'success', message: `${gitManaged ? 'Using' : 'Deployed'} [${response.processKey}] v${response.version}: started live instance ${processInstanceId}.` }]);
       setShowDeployDialog(false);
       setInstancesRefreshKey((value) => value + 1);
-      showToast(warningCount > 0 ? 'warning' : 'success', warningCount > 0
+      if (gitManaged) showToast('success', `Started an instance of v${response.version}.`, undefined, { emphasis: 'strong' });
+      else showToast(warningCount > 0 ? 'warning' : 'success', warningCount > 0
         ? `Deployed and started with ${warningCount} APL warning${warningCount === 1 ? '' : 's'}; see the log panel.`
         : 'Successfully deployed workflow and started process instance.', undefined, { emphasis: 'strong' });
       // The instance view, with the audit trail open, plays the new run from its first step (M5 S5).
@@ -607,9 +627,14 @@ export default function App() {
         currentView={currentView}
         onViewChange={setCurrentView}
         activeProject={activeProject}
-        onOpenProjects={() => setShowProjects(true)}
+        onOpenProjects={() => { setProjectDialogTab('open'); setShowProjects(true); }}
         readOnlyInstance={isLiveReadOnly}
+        gitManaged={gitManaged}
       />
+      {gitManaged && gitLink && activeProject && (
+        <GitManagedBanner projectId={activeProject.id} link={gitLink} onChange={setGitLink}
+          onOpenSettings={() => { setProjectDialogTab('git'); setShowProjects(true); }} />
+      )}
       <m.div key={currentView} variants={viewVariants} initial="initial" animate="enter"
         className="flex flex-1 overflow-hidden relative">
         {currentView === 'instance' && detailInstance ? (
@@ -665,6 +690,7 @@ export default function App() {
             onOpenInstanceDetail={(instance) => openDetailFrom({ view: 'designer' }, instance)}
             instancesRefreshKey={instancesRefreshKey}
             treeRefreshKey={treeRefreshKey}
+            readOnly={gitManaged}
           />
           </SidePanel>
         )}
@@ -790,7 +816,7 @@ export default function App() {
                     // While the Dry Run panel is open, its path is drawn like an instance's.
                     path={showRunPanel ? dryRunPath : undefined}
                     animateArrivals={showRunPanel && playback.pace !== 'instant'}
-                    readOnly={false}
+                    readOnly={gitManaged}
                     onUndo={undoEdit}
                     onRedo={redoEdit}
                     canUndo={canUndo}
@@ -803,6 +829,7 @@ export default function App() {
 
                   <SidePanel id="designer-inspector" side="right" label="Properties" bounds={INSPECTOR_PANEL}>
                   <PropertiesInspector
+                    readOnly={gitManaged}
                     selectedNode={selectedNode}
                     onUpdateNode={handleUpdateNode}
                     onUpdateWorkflow={(updater, kind) => updateActiveWorkflow(updater, kind ?? 'process-properties')}
@@ -814,7 +841,7 @@ export default function App() {
                   />
                   </SidePanel>
 
-                  <NLInputBar
+                  {!gitManaged && <NLInputBar
                     onGenerateWorkflow={handleGenerateWorkflow}
                     isGenerating={false}
                     hasActiveWorkflow={currentWorkflow.nodes.length > 0}
@@ -822,7 +849,7 @@ export default function App() {
                     openSignal={nlBarOpenSignal}
                     error={authoringError}
                     onDismissError={() => setAuthoringError(null)}
-                  />
+                  />}
                 </>
               )
             ) : (
@@ -831,6 +858,7 @@ export default function App() {
                 workflow={currentWorkflow}
                 modeSwitch={designerModeSwitch}
                 onApply={(workflow) => handleApplyApl(workflow)}
+                readOnly={gitManaged}
               />
             )}
 
@@ -879,7 +907,7 @@ export default function App() {
         )}
         {currentView === 'inbox' && <TaskInbox projectId={activeProject?.id} />}
         {currentView === 'administration' && <AdministrationView activeProject={activeProject} />}
-        {currentView === 'insight' && <InsightPanel projectId={activeProject?.id} />}
+        {currentView === 'insight' && <InsightPanel projectId={activeProject?.id} gitManaged={gitManaged} />}
         {currentView === 'operations' && (
           <ProcessOperations
             projectId={activeProject?.id}
@@ -916,12 +944,14 @@ export default function App() {
 
       <AnimatePresence>
       {showProjects && <ProjectDialog isOpen={showProjects} projects={projects} activeProject={activeProject}
+        gitLink={gitLink} onGitLinkChange={setGitLink} initialTab={projectDialogTab}
         onClose={() => setShowProjects(false)} onOpen={(project) => void openProject(project)}
         onCreated={(project) => { setProjects((items) => [project, ...items]); void openProject(project); }} />}
       </AnimatePresence>
 
       <AnimatePresence>
       {showDeployDialog && <DeployDialog
+        startOnly={gitManaged}
         workflow={currentWorkflow}
         isOpen={showDeployDialog}
         isDeploying={isDeploying}

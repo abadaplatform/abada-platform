@@ -48,12 +48,15 @@ public class InsightProposalService {
     private final ActivityHistoryService history;
     private final com.abada.engine.core.replay.ReplayService replays;
     private final com.abada.engine.audit.AdminAuditRecorder audit;
+    private final com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks;
 
     public InsightProposalService(InsightProposalRepository proposals,
             ProcessDefinitionRepository definitions, InsightProposalGenerator generator,
             AbadaEngine engine, InsightApprovalPolicyRepository policies,
             InsightProposalReviewRepository reviews, ActivityHistoryService history,
-            com.abada.engine.core.replay.ReplayService replays, com.abada.engine.audit.AdminAuditRecorder audit) {
+            com.abada.engine.core.replay.ReplayService replays, com.abada.engine.audit.AdminAuditRecorder audit,
+            com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks) {
+        this.gitLinks = gitLinks;
         this.audit = audit;
         this.replays = replays;
         this.proposals = proposals;
@@ -240,6 +243,11 @@ public class InsightProposalService {
         if (latest == null || !latest.getDeploymentId().equals(proposal.getDefinitionDeploymentId())
                 || !latest.getChecksum().equals(proposal.getTargetChecksum())) {
             proposal.setStatus(InsightProposalEntity.Status.SUPERSEDED);
+            return;
+        }
+        if (gitLinks.existsById(proposal.getProjectId())) {
+            // The branch is the source: the approved change goes there as a patch and is adopted when it is deployed.
+            proposal.setStatus(InsightProposalEntity.Status.APPROVED);
             return;
         }
         byte[] source = proposal.getProposedSource().getBytes(StandardCharsets.UTF_8);

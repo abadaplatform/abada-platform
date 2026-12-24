@@ -25,6 +25,8 @@ public class InsightProposalEntity {
     public enum Status {
         DRAFT,
         IN_REVIEW,
+        /** Approved in a Git-managed project; adopted when a commit deploys this source (G3). */
+        APPROVED,
         ADOPTED,
         REJECTED,
         SUPERSEDED

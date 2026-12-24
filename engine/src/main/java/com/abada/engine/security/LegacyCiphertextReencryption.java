@@ -30,10 +30,13 @@ public class LegacyCiphertextReencryption {
     private final AesEncryption encryption;
     private final ToolCredentialRepository credentials;
     private final AgentStepRepository steps;
+    private final com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks;
     private final TransactionTemplate transactions;
 
     public LegacyCiphertextReencryption(AesEncryption encryption, ToolCredentialRepository credentials,
-            AgentStepRepository steps, TransactionTemplate transactions) {
+            AgentStepRepository steps, com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks,
+            TransactionTemplate transactions) {
+        this.gitLinks = gitLinks;
         this.encryption = encryption;
         this.credentials = credentials;
         this.steps = steps;
@@ -62,7 +65,18 @@ public class LegacyCiphertextReencryption {
             }
         }
         if (migrated > 0) log.info("tool_credentials_reencrypted count={}", migrated);
+        reencryptGitLinks();
         Thread.ofVirtual().name("abada-step-reencryption").start(this::reencryptSteps);
+    }
+
+    /** Git tokens, deploy keys and webhook secrets of linked projects (G3); the row lock orders replicas. */
+    private void reencryptGitLinks() {
+        for (var row : gitLinks.findAll()) {
+            transactions.executeWithoutResult(status -> gitLinks.findForUpdate(row.getProjectId()).ifPresent(link -> {
+                rewrap(link::getSecretEnc, link::setSecretEnc);
+                rewrap(link::getWebhookSecretEnc, link::setWebhookSecretEnc);
+            }));
+        }
     }
 
     /** Re-encrypts every step payload column still under the development key; returns how many rows changed. */

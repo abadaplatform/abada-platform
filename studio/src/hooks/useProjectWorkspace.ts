@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Project, ProjectAPI } from '@/api/projects';
+import { useGitLink } from '@/hooks/useGitLink';
 import { WorkflowFile, LANGUAGE_VERSION_ABADA_IO_V1 } from '@/types';
 import { workflowFingerprint } from '@/lib/run/workflowFingerprint';
 import { config } from '@/config/runtime';
@@ -48,8 +49,24 @@ export function useProjectWorkspace(authenticated: boolean) {
   const histories = useRef(new Map<string, WorkflowHistory>());
   const [historyVersion, setHistoryVersion] = useState(0);
 
+  // A Git-managed project (G3) is changed by commits only: nothing here edits or saves its files.
+  const { gitLink, setGitLink, refreshGitLink } = useGitLink(authenticated ? activeProject?.id : undefined);
+  const gitManaged = gitLink?.linked === true;
+  const shownCommit = useRef<{ projectId: string; commit?: string } | null>(null);
+
   const currentWorkflow = workflows.find((w) => w.id === activeWorkflowId)
     || workflows[0] || bootstrapWorkflow.current;
+
+  /** Shows the loaded documents as the saved ones. */
+  const showDocuments = useCallback((loaded: WorkflowFile[]) => {
+    loaded.forEach((workflow) => {
+      persistedFingerprint.current.set(workflow.id, workflowFingerprint(workflow));
+      if (workflow.documentId && workflow.processKey) {
+        persistedProcessKeys.current.set(workflow.documentId, workflow.processKey);
+      }
+    });
+    setWorkflows(loaded);
+  }, []);
 
   const openProject = useCallback(async (project: Project) => {
     setActiveProject(project);
@@ -62,20 +79,32 @@ export function useProjectWorkspace(authenticated: boolean) {
       .find((node) => node.kind === 'FOLDER' && node.name === 'processes')?.id;
     if (documents.length) {
       const loaded = documents.map(ProjectAPI.workflow);
-      loaded.forEach((workflow) => {
-        persistedFingerprint.current.set(workflow.id, workflowFingerprint(workflow));
-        if (workflow.documentId && workflow.processKey) {
-          persistedProcessKeys.current.set(workflow.documentId, workflow.processKey);
-        }
-      });
-      setWorkflows(loaded);
+      showDocuments(loaded);
       setActiveWorkflowId(loaded[0].id);
     } else {
       setWorkflows([]);
       setActiveWorkflowId('');
     }
     setTreeRefreshKey((val) => val + 1);
-  }, []);
+  }, [showDocuments]);
+
+  // A synchronized commit changed the project's files: show them, and stay on the open process if it is still there.
+  const activeProjectId = activeProject?.id;
+  const linkedCommit = gitLink?.commit;
+  useEffect(() => {
+    if (!activeProjectId || !gitLink) return;
+    const shown = shownCommit.current;
+    shownCommit.current = { projectId: activeProjectId, commit: linkedCommit };
+    if (shown?.projectId !== activeProjectId || !linkedCommit || shown.commit === linkedCommit) return;
+    void ProjectAPI.documents(activeProjectId).then((documents) => {
+      if (shownCommit.current?.projectId !== activeProjectId) return;
+      const loaded = documents.map(ProjectAPI.workflow);
+      histories.current.clear();
+      showDocuments(loaded);
+      setActiveWorkflowId((id) => (loaded.some((workflow) => workflow.id === id) ? id : loaded[0]?.id ?? ''));
+      setTreeRefreshKey((val) => val + 1);
+    }).catch((reason) => console.error('The synchronized files could not be loaded', reason));
+  }, [activeProjectId, gitLink, linkedCommit, showDocuments]);
 
   const initializeWorkspace = useCallback(async () => {
     if (!authenticated) return;
@@ -110,7 +139,7 @@ export function useProjectWorkspace(authenticated: boolean) {
 
   // Autosave timer
   useEffect(() => {
-    if (!activeProject) return;
+    if (!activeProject || gitManaged) return;
     if (currentWorkflow.id === bootstrapWorkflow.current.id) return;
 
     const persistedProcessKey = currentWorkflow.documentId
@@ -175,7 +204,7 @@ export function useProjectWorkspace(authenticated: boolean) {
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [activeProject, currentWorkflow]);
+  }, [activeProject, currentWorkflow, gitManaged]);
 
   /**
    * Records `before` → `after` as an undo step of document `id`. Edits of the
@@ -199,6 +228,7 @@ export function useProjectWorkspace(authenticated: boolean) {
    * layout of a newly opened process).
    */
   const updateActiveWorkflow = useCallback((updater: (wf: WorkflowFile) => WorkflowFile, kind?: string | null) => {
+    if (gitManaged) return;
     let targetId: string | undefined = activeWorkflowId;
     if (!targetId || !workflows.some((wf) => wf.id === targetId)) {
       const refId = materializedDraftId.current;
@@ -218,7 +248,7 @@ export function useProjectWorkspace(authenticated: boolean) {
     const before = workflows.find((wf) => wf.id === targetId);
     if (before && kind !== null) recordHistory(targetId, before, updater(before), kind);
     setWorkflows((prev) => prev.map((wf) => (wf.id === targetId ? updater(wf) : wf)));
-  }, [activeWorkflowId, workflows, recordHistory]);
+  }, [activeWorkflowId, workflows, recordHistory, gitManaged]);
 
   /**
    * Replaces a whole process document as one undo step (the YAML editor's apply, an applied AI
@@ -226,11 +256,11 @@ export function useProjectWorkspace(authenticated: boolean) {
    */
   const replaceWorkflow = useCallback((id: string, after: WorkflowFile): boolean => {
     const before = workflows.find((wf) => wf.id === id);
-    if (!before) return false;
+    if (!before || gitManaged) return false;
     recordHistory(id, before, after);
     setWorkflows((prev) => prev.map((wf) => (wf.id === id ? after : wf)));
     return true;
-  }, [workflows, recordHistory]);
+  }, [workflows, recordHistory, gitManaged]);
 
   const stepHistory = useCallback((direction: 'undo' | 'redo') => {
     const target = workflows.find((wf) => wf.id === currentWorkflow.id);
@@ -248,8 +278,8 @@ export function useProjectWorkspace(authenticated: boolean) {
   const redo = useCallback(() => stepHistory('redo'), [stepHistory]);
   void historyVersion; // re-render when the history changes
   const activeHistory = histories.current.get(currentWorkflow.id);
-  const canUndo = (activeHistory?.past.length ?? 0) > 0;
-  const canRedo = (activeHistory?.future.length ?? 0) > 0;
+  const canUndo = !gitManaged && (activeHistory?.past.length ?? 0) > 0;
+  const canRedo = !gitManaged && (activeHistory?.future.length ?? 0) > 0;
 
   return {
     workflows,
@@ -276,6 +306,10 @@ export function useProjectWorkspace(authenticated: boolean) {
     persistedProcessKeys,
     workspaceStatus,
     workspaceError,
+    gitLink,
+    setGitLink,
+    refreshGitLink,
+    gitManaged,
     retryWorkspace: initializeWorkspace,
   };
 }

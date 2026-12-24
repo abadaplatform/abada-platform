@@ -11,6 +11,10 @@ the source of the processes, not a backup: instances, history, Insight data,
 files uploaded in tasks (RustFS), credentials, members and settings are never
 written.
 
+A project can also follow a branch by itself: see
+[Git-managed projects](git-managed-projects.md) (G3), which reads the same
+folder. This page covers the manual export and import.
+
 ## Layout
 
 The folder is the Studio project tree, under the names Studio shows.
@@ -118,6 +122,9 @@ inferred (`forms/*.json` is a FORM, `*.entity.yaml` an ENTITY_TYPE, other files
 are generic resources), and
 `*.apl.yaml` files are process documents. Without a manifest, an entry that
 already exists in Studio with other content is a conflict.
+
+A [Git-managed project](git-managed-projects.md) refuses a manual import
+(`409 GIT_MANAGED_PROJECT`); export stays available.
 
 ## HTTP API
 

@@ -15,11 +15,13 @@ interface DeployDialogProps {
   examples?: Record<string, Record<string, unknown>>;
   onGenerateInsightEvidence?: () => Promise<void>;
   insightEvidenceRunning?: boolean;
+  /** A Git-managed project: starts the deployed version, nothing is saved or deployed. */
+  startOnly?: boolean;
 }
 
 export const DeployDialog: React.FC<DeployDialogProps> = ({
   workflow, isOpen, isDeploying, dryRunPassed, defaultPayload, onClose, onConfirm,
-  examples, onGenerateInsightEvidence, insightEvidenceRunning = false,
+  examples, onGenerateInsightEvidence, insightEvidenceRunning = false, startOnly = false,
 }) => {
   const [payloadText, setPayloadText] = useState(() => JSON.stringify(defaultPayload, null, 2));
   const [error, setError] = useState<string | null>(null);
@@ -53,11 +55,13 @@ export const DeployDialog: React.FC<DeployDialogProps> = ({
       <MotionPanel className="w-full max-w-lg rounded-2xl border border-[#3A322E] bg-[#25201D] shadow-warm-xl overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[#3A322E] bg-[#1A1614]">
           <Rocket className="w-4 h-4 text-[#2A9D8F]" />
-          <div><h2 className="text-sm font-semibold">Deploy & Start</h2><p className="text-[10px] text-[#A89F91]">{workflow.name}</p></div>
+          <div><h2 className="text-sm font-semibold">{startOnly ? 'Start an instance' : 'Deploy & Start'}</h2><p className="text-[10px] text-[#A89F91]">{workflow.name}</p></div>
           <button onClick={onClose} disabled={isDeploying} aria-label="Close deployment" className="ml-auto"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-3">
-          {!dryRunPassed && (
+          {startOnly ? (
+            <p className="text-[11px] text-[#A89F91]">Starts the version in service. New versions are deployed from the project&apos;s Git branch.</p>
+          ) : !dryRunPassed && (
             <div className="rounded-xl border border-[#F4A261]/40 bg-[#F4A261]/10 p-3 text-[11px] text-[#F4A261] flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>This exact workflow revision has not completed a Dry Run. You can deploy anyway after reviewing the live payload.</span>
@@ -112,7 +116,7 @@ export const DeployDialog: React.FC<DeployDialogProps> = ({
             <button onClick={() => void confirm()} disabled={isDeploying}
               className="px-4 py-2 rounded-lg bg-[#2A9D8F] text-[#101816] text-xs font-semibold flex items-center gap-2 disabled:opacity-50">
               {isDeploying && <RotateCcw className="w-3.5 h-3.5 animate-spin" />}
-              {isDeploying ? 'Deploying & starting…' : dryRunPassed ? 'Deploy & Start' : 'Deploy anyway'}
+              {startOnly ? (isDeploying ? 'Starting…' : 'Start') : isDeploying ? 'Deploying & starting…' : dryRunPassed ? 'Deploy & Start' : 'Deploy anyway'}
             </button>
           </div>
         </div>

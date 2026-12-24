@@ -21,7 +21,7 @@ class PostgresSchemaUpgradeTest {
             .withPassword("abada");
 
     @ParameterizedTest(name = "upgrades schema v{0} to latest")
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45})
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47})
     void upgradesEveryPreviouslyPublishedSchemaVersion(int sourceVersion) throws Exception {
         String schema = "upgrade_from_v" + sourceVersion;
         Flyway.configure()
@@ -38,7 +38,7 @@ class PostgresSchemaUpgradeTest {
                 .load();
         assertThat(latest.migrate().success).isTrue();
         assertThat(latest.validateWithResult().validationSuccessful).isTrue();
-        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("47");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("48");
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
@@ -416,6 +416,13 @@ class PostgresSchemaUpgradeTest {
                     "redacted", "purge_after", "purged_at"}) {
                 try (var columns = metadata.getColumns(null, schema, "process_start_inputs", column)) {
                     assertThat(columns.next()).as("process_start_inputs." + column).isTrue();
+                }
+            }
+            // V48 (G3): the branch a project follows, and approved proposals that wait for a commit.
+            for (String column : new String[] {"webhook_id", "repository", "branch", "secret_enc", "last_commit",
+                    "next_check_at", "lease_owner"}) {
+                try (var columns = metadata.getColumns(null, schema, "project_git_links", column)) {
+                    assertThat(columns.next()).as("project_git_links." + column).isTrue();
                 }
             }
             // V47 (G2): the Git repository, ref and commit a version was deployed from, nullable.

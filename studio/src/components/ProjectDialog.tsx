@@ -1,23 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, Plus, Search, Shield, Users, X } from 'lucide-react';
+import { FolderOpen, GitBranch, Plus, Search, Shield, Users, X } from 'lucide-react';
 import { Principal, Project, ProjectAPI, ProjectMember, ProjectRole } from '@/api/projects';
+import type { GitLink } from '@/api/gitLink';
+import { GitLinkPanel } from '@/components/git/GitLinkPanel';
 import { MotionBackdrop, MotionPanel } from '@/components/ui';
 
 const ROLES: ProjectRole[] = ['OWNER', 'MAINTAINER', 'OPERATOR', 'REVIEWER', 'VIEWER'];
+
+export type ProjectDialogTab = 'open' | 'new' | 'team' | 'git';
 
 interface ProjectDialogProps {
   isOpen: boolean;
   projects: Project[];
   activeProject?: Project;
+  /** The active project's Git link (G3); null until it is known. */
+  gitLink?: GitLink | null;
+  onGitLinkChange?: (link: GitLink) => void;
+  initialTab?: ProjectDialogTab;
   onClose: () => void;
   onOpen: (project: Project) => void;
   onCreated: (project: Project) => void;
 }
 
 export const ProjectDialog: React.FC<ProjectDialogProps> = ({
-  isOpen, projects, activeProject, onClose, onOpen, onCreated,
+  isOpen, projects, activeProject, gitLink, onGitLinkChange, initialTab = 'open', onClose, onOpen, onCreated,
 }) => {
-  const [tab, setTab] = useState<'open' | 'new' | 'team'>('open');
+  const [tab, setTab] = useState<ProjectDialogTab>(initialTab);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
@@ -88,7 +96,7 @@ export const ProjectDialog: React.FC<ProjectDialogProps> = ({
           <button onClick={onClose} className="p-2 text-sand hover:text-white"><X className="w-4 h-4" /></button>
         </header>
         <div className="flex border-b border-hairline px-4 pt-2 gap-1">
-          {([['open', FolderOpen, 'Open project'], ['new', Plus, 'New project'], ['team', Users, 'Access']] as const).map(([id, Icon, label]) => (
+          {([['open', FolderOpen, 'Open project'], ['new', Plus, 'New project'], ['team', Users, 'Access'], ['git', GitBranch, 'Git']] as const).map(([id, Icon, label]) => (
             <button key={id} onClick={() => { setTab(id); setError(''); }}
               className={`px-3 py-2 text-xs flex items-center gap-2 border-b-2 ${tab === id ? 'border-saffron text-linen' : 'border-transparent text-sand'}`}>
               <Icon className="w-3.5 h-3.5" />{label}
@@ -117,6 +125,12 @@ export const ProjectDialog: React.FC<ProjectDialogProps> = ({
             <button disabled={busy || !name.trim()} onClick={create} className="rounded-lg bg-saffron px-4 py-2 text-xs font-semibold text-charcoal disabled:opacity-50">{busy ? 'Creating…' : 'Create project'}</button>
             <p className="text-[10px] text-sand">The creator receives Owner, Maintainer, Operator and Viewer. Reviewer is deliberately separate to preserve approval independence.</p>
           </div>}
+          {tab === 'git' && (!activeProject
+            ? <p className="text-sm text-sand">Open a project to link it to a Git branch.</p>
+            : gitLink && onGitLinkChange
+              ? <GitLinkPanel key={activeProject.id} projectId={activeProject.id} link={gitLink}
+                  canManage={canManage} onChange={onGitLinkChange} />
+              : <p className="text-sm text-sand">Loading the Git link…</p>)}
           {tab === 'team' && <div className="space-y-5">
             {!activeProject && <p className="text-sm text-sand">Open a project to manage its access.</p>}
             {activeProject && !canManage && <p className="text-sm text-sand">Only project owners can change memberships and review lanes.</p>}

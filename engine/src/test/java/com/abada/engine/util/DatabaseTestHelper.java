@@ -110,8 +110,16 @@ public class DatabaseTestHelper {
         this.projectRepository = projectRepository;
     }
 
+    private com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setGitLinks(com.abada.engine.persistence.repository.ProjectGitLinkRepository gitLinks) {
+        this.gitLinks = gitLinks;
+    }
+
     @Transactional
     public void cleanup() {
+        gitLinks.deleteAll();
         projectProcessDocumentRepository.deleteAll();
         insightProposalReviewRepository.deleteAll();
         insightProposalRepository.deleteAll();

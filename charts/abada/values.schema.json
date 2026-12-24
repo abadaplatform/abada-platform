@@ -316,6 +316,18 @@
         "scriptsEnabled": {
           "type": "boolean"
         },
+        "git": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowedSchemes": {
+              "type": "string"
+            },
+            "allowedHosts": {
+              "type": "string"
+            }
+          }
+        },
         "telemetry": {
           "type": "object",
           "additionalProperties": false,

@@ -85,6 +85,7 @@ to delete "my" record cannot be matched to one.
 | --- | --- | --- | --- |
 | Your model providers | Each agent step, Insight and authoring call; a test call when a provider is saved; their model list once a day | The prompt and inputs your process declares; for the test, a fixed "Reply with READY"; for the list, only the key | Remove the provider; `ABADA_MODEL_DISCOVERY_ENABLED=false` for the daily list |
 | Your MCP tool servers | Each tool call an agent makes under its policy | The tool arguments | Remove the tool binding |
+| Your Git server | Only for a project linked to a branch: at the interval you choose and after a webhook | The token or deploy key you gave, to read that branch; nothing is pushed | Unlink the project |
 | Public price catalog (`openrouter.ai` by default) | Once a day | Nothing: a plain `GET` of the public model list, no key, no identifier | `ABADA_PRICE_CATALOG_ENABLED=false` (the release snapshot then prices what it knows), or point `ABADA_PRICE_CATALOG_URL` at a mirror |
 | Your identity provider, database, telemetry collector | As configured | What each needs | Their own settings |
 

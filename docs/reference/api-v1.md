@@ -41,7 +41,7 @@ Every JSON API error uses this envelope:
 
 Codes are stable machine contracts. API v1 currently defines:
 `INVALID_REQUEST`, `BPMN_VALIDATION_FAILED`, `ENGINE_COMMAND_REJECTED`,
-`RESOURCE_NOT_FOUND`, `CONCURRENT_MODIFICATION`,
+`RESOURCE_NOT_FOUND`, `CONCURRENT_MODIFICATION`, `GIT_MANAGED_PROJECT`, `GIT_REMOTE_FAILED`,
 `AUTHENTICATION_REQUIRED`, `ACCESS_DENIED`, `IDEMPOTENCY_CONFLICT`,
 `WORKER_LOCK_NOT_OWNED`, `WORKER_LOCK_EXPIRED`, and `INTERNAL_ERROR`; 1.1 and
 1.2 added `AGENT_STEP_REJECTED`, `WORK_RETIRED`, `REPLAY_REQUIRED`,
@@ -139,6 +139,16 @@ The CI recipe that uses these fields is the user guide page "Deploy from Git
 with CI"; its script is [`scripts/ci/abada-git-deploy.sh`](../../scripts/ci/abada-git-deploy.sh)
 and `.github/workflows/git-deploy-recipe.yml` runs it against a real engine on
 PostgreSQL.
+
+## Git-managed projects
+
+`GET`, `PUT` and `DELETE /api/v1/projects/{projectId}/git-link`, with
+`POST …/git-link/sync` and `POST …/git-link/webhook-secret`, link a project to a
+branch. While it is linked, every change to the project's files and every
+deployment to it answers `409 GIT_MANAGED_PROJECT` (rollback stays available).
+`POST /api/v1/git-webhooks/{webhookId}` is the only anonymous mutation: it is
+authenticated by the link's webhook secret. The contract is
+[`git-managed-projects.md`](git-managed-projects.md).
 
 ## Task decisions
 
@@ -390,7 +400,8 @@ never written. A change the database holds is recorded in its own transaction,
 so a rolled-back change leaves no `SUCCESS` event; PostgreSQL refuses UPDATE,
 DELETE and TRUNCATE on the table. Actions: `user.create`, `user.update`,
 `user.group.assign`, `user.group.revoke`, `group.create`, `project.create`,
-`project.update`, `project.archive`, `project.restore`, `project.import`,
+`project.update`, `project.archive`, `project.restore`, `project.import`, `project.git.link`, `project.git.unlink`,
+`project.git.webhook.rotate`, `project.git.sync`,
 `project.member.put`,
 `project.member.remove`, `project.worker.put`, `ai-provider.save`,
 `ai-provider.delete`, `tool-credential.save`, `tool-credential.delete`,

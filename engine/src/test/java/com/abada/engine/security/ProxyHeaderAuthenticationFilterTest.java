@@ -40,6 +40,19 @@ class ProxyHeaderAuthenticationFilterTest {
                 .containsExactly(AbadaRoles.TASK_USER);
     }
 
+    @Test
+    void letsAGitWebhookThroughAnonymouslyAndNothingElse() throws Exception {
+        for (String path : java.util.List.of("/v1/git-webhooks/abc", "/v1/projects/default/git-link",
+                "/v1/git-webhooks-other")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+            request.setServletPath(path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, noOpChain());
+            assertThat(response.getStatus()).as(path).isEqualTo(path.equals("/v1/git-webhooks/abc") ? 200 : 401);
+            assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        }
+    }
+
     private FilterChain noOpChain() {
         return (request, response) -> { };
     }

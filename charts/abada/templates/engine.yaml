@@ -138,6 +138,10 @@ spec:
               value: {{ $e.insightEnabled | quote }}
             - name: ABADA_SCRIPTS_ENABLED
               value: {{ $e.scriptsEnabled | quote }}
+            - name: ABADA_GIT_ALLOWED_SCHEMES
+              value: {{ $e.git.allowedSchemes | quote }}
+            - name: ABADA_GIT_ALLOWED_HOSTS
+              value: {{ $e.git.allowedHosts | quote }}
             - name: ABADA_MODEL_DISCOVERY_ENABLED
               value: {{ .Values.ai.modelDiscovery | quote }}
             - name: ABADA_LLM_OPENROUTER_DATA_COLLECTION
