@@ -237,9 +237,10 @@ def verify(prefix, agents, approvals, api):
 
 
 def pods(component):
-    """name -> uid of the component's pods."""
+    """name -> uid of the component's pods, without those of the previous rollout that are still draining."""
     items = json.loads(kubectl("get", "pods", "-l", f"app.kubernetes.io/component={component}", "-o", "json"))["items"]
-    return {item["metadata"]["name"]: item["metadata"]["uid"] for item in items}
+    return {item["metadata"]["name"]: item["metadata"]["uid"] for item in items
+            if "deletionTimestamp" not in item["metadata"]}
 
 
 def rollout(component):
