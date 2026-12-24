@@ -123,7 +123,8 @@ Prices come, in this order, from:
    dashes, `:variants` and date suffixes are ignored), preferring the model's
    own vendor.
 3. **The release snapshot**: the catalog as read when the release was built
-   (`llm/model-price-snapshot.json`, 2026-10-16 for `1.1.1`), imported once,
+   (`llm/model-price-snapshot.json`, 2026-10-16 for `1.1.1`, plus
+   `gpt-6.1-terra` from OpenAI's price list on 2026-12-22), imported once,
    so prices exist offline or with the catalog off
    (`ABADA_PRICE_CATALOG_ENABLED=false`).
 

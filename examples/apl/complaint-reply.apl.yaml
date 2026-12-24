@@ -48,7 +48,7 @@ flow:
       type: agent
       description: Draft the reply
       model: gemini-3.6-flash
-      fallback_models: [gpt-5-mini]
+      fallback_models: [gpt-6.1-terra]
       prompt: |
         Write a short, polite reply to the customer. Offer a remedy that fits
         the severity. Reviewer feedback on the previous draft, if any: ${review_comment}

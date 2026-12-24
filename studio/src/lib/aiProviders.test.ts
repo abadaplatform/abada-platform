@@ -39,7 +39,7 @@ describe('AI provider helpers', () => {
   });
 
   it('suggests the models a provider serves, its default first', () => {
-    const known = ['gemini-3.6-flash', 'gemini-3.7-flash', 'gpt-5-mini'];
+    const known = ['gemini-3.6-flash', 'gemini-3.7-flash', 'gpt-6.1-terra'];
     expect(modelsFor(['gemini'], 'gemini-3.8-flash', known)).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.7-flash']);
     expect(modelsFor(['*'], null, known)).toEqual(known);
   });

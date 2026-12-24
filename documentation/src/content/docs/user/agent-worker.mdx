@@ -69,7 +69,7 @@ exist and how dangerous they are; the engine enforces both.
 - **Models.** `ABADA_AGENT_ALLOWED_MODELS` (comma-separated) is the operator
   allow-list. An `agent` node naming a model outside it **fails at deployment
   or authoring validation** — not at first execution. Default:
-  `gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini`.
+  `gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-6.1-terra`.
 - **Tool servers.** Tools are declared per project as tool server resources
   (MCP over streamable HTTP), each with a policy: `read`, `write` or
   `approval_required`. A node binds tools as `<server>/<tool>` and may only
@@ -151,6 +151,8 @@ renders the agent attempt's model, provider, latency, tools, confidence and
 threshold, token counts, and — after a fallback — the model it replaced:
 
 ![Attempt telemetry: executed model gpt-5-mini, fallback for gemini-3.6-flash, output contract OK, tokens](../../../assets/screens/tutorial/23-fallback-telemetry.webp)
+
+The screenshot shows `gpt-5-mini`, which OpenAI shut down on 2026-12-11.
 
 When an attempt fails, the step's **Step** tab shows the error type and message with a
 **Details** button, and every *Job failed* event is clickable. The dialog

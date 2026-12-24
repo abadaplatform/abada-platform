@@ -86,7 +86,7 @@ if $SETUP; then
   auth
   # A catch-all provider in Studio's store: the engine hands it to the workers.
   curl -fsS -X PUT -H @"$AUTH" -H 'Content-Type: application/json' \
-    --data '{"providerType":"openai-compatible","displayName":"Scripted model","baseUrl":"http://mock-llm:8000/v1","apiKey":"demo-not-a-secret","modelPatterns":["*"],"defaultModel":"gpt-5-mini","enabled":true,"insightDefault":true}' \
+    --data '{"providerType":"openai-compatible","displayName":"Scripted model","baseUrl":"http://mock-llm:8000/v1","apiKey":"demo-not-a-secret","modelPatterns":["*"],"defaultModel":"gpt-6.1-terra","enabled":true,"insightDefault":true}' \
     "$API_URL/v1/ai-providers/mock-llm" | jq -e '.configured == true' >/dev/null || fail "could not set the placeholder AI provider"
 fi
 

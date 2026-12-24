@@ -27,6 +27,10 @@ class ModelParametersTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ANSWER = "{\"choices\":[{\"message\":{\"content\":\"{\\\"ok\\\":true}\"}}]}";
 
+    private static final List<Map<String, Object>> MESSAGES = List.of(Map.of("role", "user", "content", "Go"));
+    private static final List<AgentGateway.ToolSpec> TOOLS =
+            List.of(new AgentGateway.ToolSpec("lookup", "Looks up a record", Map.of("type", "object")));
+
     private final List<JsonNode> requests = new ArrayList<>();
     private HttpServer server;
     private OpenRouterDataCollection dataCollection = OpenRouterDataCollection.DENY;
@@ -38,14 +42,15 @@ class ModelParametersTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-7", "anthropic/claude-opus-4.7", "claude-sonnet-5", "claude-sonnet-5-6",
-            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "o3", "o4-mini"})
+            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "gpt-6-luna",
+            "gpt-6.1-terra", "o3", "o4-mini"})
     void recentModelsGetNoTemperature(String model) {
         assertFalse(ModelParameters.acceptsTemperature(model));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
-            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-oss-120b",
+            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-35-turbo", "gpt-oss-120b",
             "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
     void otherModelsKeepIt(String model) {
         assertTrue(ModelParameters.acceptsTemperature(model));
@@ -96,6 +101,50 @@ class ModelParametersTest {
         assertTrue(requests.get(1).has("temperature"));
         assertFalse(requests.get(2).has("temperature"));
         assertFalse(requests.get(2).has("max_tokens"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"gpt-6.1-terra", "gpt-6-luna", "gpt-6-sol", "gpt-5.6-terra"})
+    void toolsAreOfferedWithReasoningOffWhereTheModelRequiresIt(String model) throws Exception {
+        gateway("openai", 200, ANSWER).chat(work(model), model, MESSAGES, TOOLS);
+
+        JsonNode body = requests.getFirst();
+        assertEquals("none", body.path("reasoning_effort").asText());
+        assertEquals("lookup", body.path("tools").path(0).path("function").path("name").asText());
+    }
+
+    @Test
+    void reasoningIsLeftAloneWithoutToolsAndThroughOpenRouter() throws Exception {
+        gateway("openai", 200, ANSWER).execute(work("gpt-6.1-terra"), Map.of());
+        assertFalse(requests.getFirst().has("reasoning_effort"));
+        assertEquals(700, requests.getFirst().path("max_completion_tokens").asInt());
+
+        assertFalse(ModelParameters.toolsNeedNoReasoning("openrouter", "openai/gpt-6.1-terra"));
+        assertFalse(ModelParameters.toolsNeedNoReasoning("openai", "gpt-6.1-sol"));
+    }
+
+    @Test
+    void anUnknownModelThatRefusesToolsWithReasoningIsAskedAgainWithoutIt() throws Exception {
+        gateway("openai-compatible",
+                400, error("Function tools with reasoning_effort are not supported for our-deployment in"
+                        + " /v1/chat/completions. Please use /v1/responses instead."),
+                200, ANSWER).chat(work("our-deployment"), "our-deployment", MESSAGES, TOOLS);
+
+        assertEquals(2, requests.size());
+        assertFalse(requests.get(0).has("reasoning_effort"));
+        assertEquals("none", requests.get(1).path("reasoning_effort").asText());
+        assertTrue(requests.get(1).has("tools"));
+    }
+
+    @Test
+    void aModelThatTakesNoToolsHereFailsInsteadOfLooping() throws Exception {
+        String refusal = error("Function tools with reasoning_effort are not supported in /v1/chat/completions.");
+        AgentGateway gateway = gateway("openai", 400, refusal, 400, refusal);
+
+        assertThrows(AgentGateway.AgentExecutionException.class,
+                () -> gateway.chat(work("gpt-6.2-sol"), "gpt-6.2-sol", MESSAGES, TOOLS));
+
+        assertEquals(2, requests.size());
     }
 
     @Test

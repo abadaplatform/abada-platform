@@ -37,14 +37,15 @@ class ModelParametersTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-7", "anthropic/claude-opus-4.7", "claude-sonnet-5", "claude-sonnet-5-6",
-            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "o3", "o4-mini"})
+            "claude-opus-latest", "claude-haiku-5-5", "gpt-5-mini", "openai/gpt-5.2", "gpt-6-luna",
+            "gpt-6.1-terra", "o3", "o4-mini"})
     void recentModelsGetNoTemperature(String model) {
         assertThat(ModelParameters.acceptsTemperature(model)).isFalse();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
-            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-oss-120b",
+            "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-35-turbo", "gpt-oss-120b",
             "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
     void otherModelsKeepIt(String model) {
         assertThat(ModelParameters.acceptsTemperature(model)).isTrue();

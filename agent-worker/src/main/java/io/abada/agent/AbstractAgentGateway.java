@@ -186,6 +186,7 @@ public abstract class AbstractAgentGateway implements AgentGateway {
                 functions.add(Map.of("type", "function", "function", function));
             }
             body.put("tools", functions);
+            if (ModelParameters.toolsNeedNoReasoning(provider(), model)) body.put("reasoning_effort", "none");
         } else if (work.outputSchema() != null && !work.outputSchema().isEmpty()) {
             Object format = config.structuredOutput().responseFormat(work.outputSchema());
             if (format != null && ModelParameters.acceptsResponseFormat(provider())) {
@@ -202,7 +203,7 @@ public abstract class AbstractAgentGateway implements AgentGateway {
 
         HttpResponse<String> response = post(targetUri, apiKey, timeoutMs, body);
         // A model newer than the rules above, or one behind a custom name: a refused request ran nothing, so it is
-        // sent again without the parameter the provider names. Each pass removes one, so this ends.
+        // sent again with the parameter the provider names left out or changed. Each is changed once, so this ends.
         while (response.statusCode() == 400
                 && ModelParameters.dropRefused(body, extractErrorDetail(response.body()))) {
             response = post(targetUri, apiKey, timeoutMs, body);

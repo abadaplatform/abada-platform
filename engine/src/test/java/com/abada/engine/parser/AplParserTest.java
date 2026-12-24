@@ -892,16 +892,16 @@ class AplParserTest {
     @Test
     void fallbackModelsAreCheckedAgainstTheAllowListAtDeployment() {
         ParsedProcessDefinition definition = parser.parseDetailed(agentFlow(
-                "      fallback_models: [gemini-3.7-flash, gpt-5-mini]\n")).definition();
+                "      fallback_models: [gemini-3.7-flash, gpt-6.1-terra]\n")).definition();
         assertThat(definition.getServiceTasks().get("classify").agentWork().fallbackModels())
-                .containsExactly("gemini-3.7-flash", "gpt-5-mini");
+                .containsExactly("gemini-3.7-flash", "gpt-6.1-terra");
 
         assertThatThrownBy(() -> parser.parseDetailed(agentFlow("      fallback_models: [not-allowed]\n")))
                 .isInstanceOf(BpmnValidationException.class).hasMessageContaining("not on the allowed model list");
         assertThatThrownBy(() -> parser.parseDetailed(agentFlow("      fallback_models: [gemini-3.6-flash]\n")))
                 .isInstanceOf(BpmnValidationException.class).hasMessageContaining("more than once");
         assertThatThrownBy(() -> parser.parseDetailed(agentFlow(
-                "      fallback_models: [gemini-3.7-flash, gemini-3.8-flash, gpt-5-mini, deepseek/deepseek-v4-flash]\n")))
+                "      fallback_models: [gemini-3.7-flash, gemini-3.8-flash, gpt-6.1-terra, deepseek/deepseek-v4-flash]\n")))
                 .isInstanceOf(BpmnValidationException.class).hasMessageContaining("more than 3");
     }
 
@@ -1068,7 +1068,7 @@ class AplParserTest {
 
     @Test
     void acceptsModelsOnTheAllowedListAndBlankModels() {
-        for (String model : new String[] { "gemini-3.6-flash", "deepseek/deepseek-v4-flash", "gpt-5-mini", " " }) {
+        for (String model : new String[] { "gemini-3.6-flash", "deepseek/deepseek-v4-flash", "gpt-6.1-terra", " " }) {
             String source = "version: abada.io/v1\n"
                     + "metadata:\n"
                     + "  name: Guarded Flow\n"

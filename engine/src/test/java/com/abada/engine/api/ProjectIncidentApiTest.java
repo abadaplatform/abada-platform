@@ -166,7 +166,7 @@ class ProjectIncidentApiTest {
         HttpHeaders json = headers("alice");
         json.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
         ResponseEntity<String> notAgent = rest.exchange("/v1/projects/{projectId}/incidents/{incidentId}/retry",
-                HttpMethod.POST, new HttpEntity<>(Map.of("model", "gpt-5-mini", "reason", "try another"), json),
+                HttpMethod.POST, new HttpEntity<>(Map.of("model", "gpt-6.1-terra", "reason", "try another"), json),
                 String.class, projectId, failed.id());
         assertThat(notAgent.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(notAgent.getBody()).contains("agent work");
