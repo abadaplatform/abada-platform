@@ -143,9 +143,12 @@ PostgreSQL.
 ## Git-managed projects
 
 `GET`, `PUT` and `DELETE /api/v1/projects/{projectId}/git-link`, with
-`POST …/git-link/sync` and `POST …/git-link/webhook-secret`, link a project to a
-branch. While it is linked, every change to the project's files and every
-deployment to it answers `409 GIT_MANAGED_PROJECT` (rollback stays available).
+`POST …/git-link/sync`, `POST …/git-link/resolve` and
+`POST …/git-link/webhook-secret`, link a project to a branch. In `READ_ONLY`
+mode, every change to the project's files and every deployment to it answers
+`409 GIT_MANAGED_PROJECT` (rollback stays available). In `TWO_WAY` mode the
+project is edited and deployed as usual, and its changes are committed to the
+branch.
 `POST /api/v1/git-webhooks/{webhookId}` is the only anonymous mutation: it is
 authenticated by the link's webhook secret. The contract is
 [`git-managed-projects.md`](git-managed-projects.md).
@@ -401,7 +404,7 @@ so a rolled-back change leaves no `SUCCESS` event; PostgreSQL refuses UPDATE,
 DELETE and TRUNCATE on the table. Actions: `user.create`, `user.update`,
 `user.group.assign`, `user.group.revoke`, `group.create`, `project.create`,
 `project.update`, `project.archive`, `project.restore`, `project.import`, `project.git.link`, `project.git.unlink`,
-`project.git.webhook.rotate`, `project.git.sync`,
+`project.git.webhook.rotate`, `project.git.sync`, `project.git.push`, `project.git.resolve`,
 `project.member.put`,
 `project.member.remove`, `project.worker.put`, `ai-provider.save`,
 `ai-provider.delete`, `tool-credential.save`, `tool-credential.delete`,

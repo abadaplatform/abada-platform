@@ -1,8 +1,8 @@
 # M6 task specifications — Git sync and agent files
 
 The tasks of milestone M6. The roadmap lists them; this file holds what each
-one means. Since 2026-12-06, G1–G3 ship in 1.3.0, the launch release; N1 and
-G4 follow the launch. New features only: nothing deferred from 1.2.0 lands here.
+one means. G1–G3 (decided 2026-12-06) and G4 (2026-12-24) ship in 1.3.0, the
+launch release; N1 follows the launch. New features only: nothing deferred from 1.2.0 lands here.
 
 ---
 
@@ -111,15 +111,16 @@ changes.
   unchanged.
 - Every step is opt-in. A project that does not use Git sees no change.
 
-Steps ship in order, each usable on its own. G1–G3 ship in 1.3.0, the launch
-release (decided 2026-12-06): Abada is not launched publicly without them. G4
-follows the launch.
+Steps ship in order, each usable on its own. G1–G4 ship in 1.3.0, the launch
+release (G1–G3 decided on 2026-12-06, G4 on 2026-12-24): Abada is not launched
+publicly without them. A local authoring tool follows the launch.
 
 **Target.** A developer creates an Abada project on their machine (for
 example with a VS Code extension), imports it into Studio, and Git keeps the
 local copy and a Studio hosted anywhere in sync. G1–G3 build the parts that
 need no new tool: one project layout, provenance by commit, a project that
-follows a branch. G4 and the editor extension come on top of them.
+follows a branch. G4 sends the changes made in Studio to that branch; the editor
+extension comes on top of them.
 
 **Project layout.** One project per repository. The repository is the Studio
 project tree as it exists today: the six locked root folders seeded for every
@@ -225,11 +226,28 @@ through a pull request rather than adopted in place.
 - A rollback in a Git-managed project works and shows the drift.
 - Works with a self-hosted Git server with no Internet access.
 
-### G4 — Two-way sync between a local project and Studio (later)
+### G4 — Two-way sync between Studio and the branch
 
-Studio commits an edit to a working branch and opens a pull or merge request,
-so that a project edited locally and in a hosted Studio stays in sync through
-Git, conflicts shown and never overwritten. A local authoring tool (for
-example a VS Code extension that validates `.apl.yaml` files against
-`GET /v1/apl/schema`) builds on the same layout, processes and Form Designer
-forms alike. Planned once G3 is in use.
+Contract: [`git-managed-projects.md`](../reference/git-managed-projects.md#two-way-synchronization).
+
+**Work.** An owner can link a project in both directions. What is changed in
+Studio becomes a commit of the linked branch by itself, grouped by editing
+session and in the name of the people who edited, and Studio always shows that
+its changes go to Git. A commit from Studio is not a deployment: a person still
+deploys, while a push made elsewhere is deployed as in G3 (both decided on
+2026-12-24). Changes on both sides are combined file by file; the same file
+changed on both sides stops the synchronization until a person chooses, and
+nothing is ever forced or overwritten. The read-only mode of G3 stays.
+
+**Acceptance.**
+- An edit in Studio reaches the branch of a self-hosted server without any
+  action, over HTTPS and SSH, and deploys nothing by itself.
+- A push that arrives while people edit loses neither side.
+- A file changed on both sides is shown as a conflict, and each choice works.
+- A protected branch or a read-only credential loses no edit and says why.
+- A crash between the push and its record sends nothing twice.
+
+**After the launch.** A local authoring tool (for example a VS Code extension
+that validates `.apl.yaml` files against `GET /v1/apl/schema`) on the same
+layout, processes and Form Designer forms alike, and pull or merge requests
+opened from Studio.
