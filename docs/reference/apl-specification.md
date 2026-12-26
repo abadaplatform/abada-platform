@@ -90,11 +90,12 @@ metadata:                 # required — authoring metadata
       required: <bool>    #   optional — default false (documentation; not checked on the start payload yet)
       description: <string>
       sensitive: <bool>   #   optional — default false; masked in redacted agent evidence
-  entity:                 # optional — Business Entity this process creates (ADR-004)
+  entity:                 # optional — Business Entity this process creates or starts on (ADR-004)
     type: <typeKey>       #   required — an Entity Type of the project
-    mode: create          #   optional — create (default); read and change come later
-    seal_on: end          #   optional — end (default): sealed when the instance completes
-    mapping:              #   optional — entity field to expression, e.g. full_name: ${applicant.name}; fields filled by a linked task form need no line
+    mode: create          #   optional — create (default) | read
+    seal_on: end          #   create only, optional — end (default): sealed when the instance completes
+    result_variable: <identifier>  # read only, required — variable that receives the entity
+    mapping:              #   create only — entity field to expression, e.g. full_name: ${applicant.name}; fields filled by a linked task form need no line
 flow:                     # required — the executable graph
   entry: <nodeId>         # required — id of the start node
   nodes: [ <APLNode>, ... ]  # required — at least one node
@@ -107,11 +108,13 @@ enforce them on the start payload. A declaration with `sensitive: true` is
 masked in redacted agent and decision-input evidence (§3.2.2, §4.5): fields with that name and the
 variable's value wherever it appears.
 
-`metadata.entity` makes the process create a Business Entity: when an
+`metadata.entity` in `create` mode makes the process create a Business Entity: when an
 instance completes, the engine seals version 1 of an entity of that type from
 the mapped fields and those filled by a linked task form (§2.9) only, hashed, chained and signed, in the same transaction.
 The deployment checks the mapping against the project's Entity Type and pins
-that type's version. See [`business-entities.md`](business-entities.md).
+that type's version. In `read` mode the process starts on an existing sealed
+entity, named by `entityKey` in the start request; the `entity-attach` node
+(§3.4a) does the same mid-run. See [`business-entities.md`](business-entities.md).
 
 - `version` is currently `abada.io/v1`. It is the APL language version, not a
   process semantic version.
@@ -433,7 +436,7 @@ enforces it, not only the browser:
 The current APL node vocabulary (Studio `lib/apl/types.ts`):
 
 ```
-webhook | agent | engine-task | script | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | timer | signal | end
+webhook | agent | engine-task | script | entity-attach | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | timer | signal | end
 ```
 
 ### 3.1 `webhook` — trigger node
@@ -763,6 +766,35 @@ Engine semantics: the script runs inside the advance transaction; a throwing
 script rolls the whole command back (state, variables, history and outbox
 together). Side effects are at-least-once — applications must make external
 side effects idempotent, exactly as with embedded Java delegates.
+
+### 3.4a `entity-attach` — read a Business Entity
+
+Executed by the engine inside the workflow transaction: finds the sealed entity
+of `entity_type` whose business key is the value of `key`, verifies its
+integrity, and pins its current version for the instance.
+
+```yaml
+- id: load_customer
+  type: entity-attach
+  name: Load the customer file
+  entity_type: customer_kyc
+  key: ${customer_ref}
+  mode: read
+  result_variable: customer
+  next: route
+```
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `entity_type` | string | yes | key of an Entity Type of the project; a missing type is `ABADA-APL-ENTITY-002` |
+| `key` | expression | yes | gives the business key |
+| `mode` | string | no | `read`, the default and only mode |
+| `result_variable` | identifier | yes | receives `{ id, type, key, version, data }`; `pii` fields are left out of `data` |
+| `next` | nodeId | yes | linear successor |
+
+When the entity does not exist, was erased or fails its integrity check, the
+token stops with an `ENTITY_NOT_ATTACHED` incident; retrying evaluates `key`
+again. See [`business-entities.md`](business-entities.md#attaching-an-entity).
 
 ### 3.5 `condition` — exclusive branching
 

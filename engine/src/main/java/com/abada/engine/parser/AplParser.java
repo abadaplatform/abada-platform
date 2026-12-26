@@ -110,7 +110,7 @@ public final class AplParser {
     public static final Set<String> SUPPORTED_TYPES = Set.of(
              "webhook", "end", "agent", "engine-task", "decision-table", "script",
              "approval-gate", "condition", "inclusive", "parallel", "event-gateway",
-             "message-catch", "timer", "signal", "human-input", "call-process", "for-each");
+             "message-catch", "timer", "signal", "human-input", "call-process", "for-each", "entity-attach");
 
     /** The task name column. */
     private static final int MAX_STEP_NAME_LENGTH = 255;
@@ -335,6 +335,7 @@ public final class AplParser {
         Map<String, ServiceTaskMeta> serviceTasks = new LinkedHashMap<>();
         Map<String, ScriptTaskMeta> scriptTasks = new LinkedHashMap<>();
         Map<String, DecisionTableMeta> decisionTables = new LinkedHashMap<>();
+        Map<String, com.abada.engine.core.model.EntityAttachMeta> entityAttaches = new LinkedHashMap<>();
         Map<String, EventMeta> events = new LinkedHashMap<>();
         Map<String, GatewayMeta> gateways = new LinkedHashMap<>();
         Map<String, Object> endEvents = new LinkedHashMap<>();
@@ -395,6 +396,7 @@ public final class AplParser {
                         }
                         scriptTasks.put(nodeId, new ScriptTaskMeta(nodeId, nodeName, format, script));
                     }
+                    case "entity-attach" -> entityAttaches.put(nodeId, parseEntityAttach(node, nodeId, nodeName));
                     case "approval-gate" -> {
                         JsonNode assignees = node.path("assignees");
                         if (!assignees.isArray() || assignees.isEmpty()) {
@@ -736,7 +738,7 @@ public final class AplParser {
                 .withEvidenceOverrides(evidenceOverrides).withAgentRoutes(agentRoutes)
                 .withDelegations(delegations).withReviews(reviews)
                 .withSensitiveVariables(AplVariables.sensitiveNames(root))
-                .withEntityBinding(entityBinding);
+                .withEntityBinding(entityBinding).withEntityAttaches(entityAttaches);
         if (enforceDeploymentPolicy) {
             // Every cycle must be bounded. Checked on deployment only, like the
             // execution policy, so reloading stored definitions never changes.
@@ -832,10 +834,11 @@ public final class AplParser {
 
     /**
      * {@code metadata.entity}: {@code type} (an Entity Type key of the project),
-     * {@code mode} ({@code create}; {@code read} and {@code change} arrive with
-     * B3 and B4), {@code seal_on} ({@code end}) and {@code mapping} (entity
-     * field to expression, not needed for fields a linked task form fills).
-     * Checks against the type itself happen at deployment.
+     * {@code mode} ({@code create} or {@code read}; {@code change} arrives with
+     * B4), then for {@code create} {@code seal_on} ({@code end}) and
+     * {@code mapping} (entity field to expression, not needed for fields a linked
+     * task form fills), for {@code read} {@code result_variable}. Checks against
+     * the type itself happen at deployment.
      */
     private static com.abada.engine.core.model.EntityBindingMeta parseEntityBinding(JsonNode node,
             List<BpmnValidationIssue> errors) {
@@ -854,9 +857,29 @@ public final class AplParser {
         com.abada.engine.core.model.EntityBindingMeta.Mode mode = null;
         switch (modeName) {
             case "create" -> mode = com.abada.engine.core.model.EntityBindingMeta.Mode.CREATE;
-            case "read", "change" -> errors.add(entityIssue(at + "/mode", "metadata.entity.mode '" + modeName
-                    + "' is not available yet: this version seals new entities only (mode: create)"));
+            case "read" -> mode = com.abada.engine.core.model.EntityBindingMeta.Mode.READ;
+            case "change" -> errors.add(entityIssue(at + "/mode", "metadata.entity.mode 'change' is not available"
+                    + " yet: this version creates (mode: create) or reads (mode: read) entities"));
             default -> errors.add(entityIssue(at + "/mode", "metadata.entity.mode must be create, read or change"));
+        }
+        if (mode == com.abada.engine.core.model.EntityBindingMeta.Mode.READ) {
+            for (String createOnly : List.of("seal_on", "mapping")) {
+                if (node.has(createOnly)) {
+                    errors.add(entityIssue(at + "/" + createOnly, "metadata.entity." + createOnly
+                            + " belongs to mode 'create'; a process in mode 'read' seals nothing"));
+                }
+            }
+            String variable = node.path("result_variable").asText("");
+            if (!VARIABLE.matcher(variable).matches()) {
+                errors.add(entityIssue(at + "/result_variable", "metadata.entity.result_variable must name the"
+                        + " variable that receives the entity, such as customer"));
+            }
+            return errors.size() > before ? null : new com.abada.engine.core.model.EntityBindingMeta(type, mode,
+                    null, Map.of(), variable);
+        }
+        if (node.has("result_variable")) {
+            errors.add(entityIssue(at + "/result_variable",
+                    "metadata.entity.result_variable belongs to mode 'read'"));
         }
         String sealOn = node.path("seal_on").asText("end");
         if (!"end".equals(sealOn)) {
@@ -895,7 +918,40 @@ public final class AplParser {
         }
         if (errors.size() > before) return null;
         return new com.abada.engine.core.model.EntityBindingMeta(type, mode,
-                com.abada.engine.core.model.EntityBindingMeta.SealOn.END, mapping);
+                com.abada.engine.core.model.EntityBindingMeta.SealOn.END, mapping, null);
+    }
+
+    /** An {@code entity-attach} node: {@code entity_type}, {@code key}, {@code result_variable} and {@code mode}. */
+    private static com.abada.engine.core.model.EntityAttachMeta parseEntityAttach(JsonNode node, String nodeId,
+            String nodeName) {
+        String type = node.path("entity_type").asText("");
+        if (!PROCESS_KEY.matcher(type).matches()) {
+            throw validation("entity_type", "entity-attach node '" + nodeId
+                    + "' requires 'entity_type', an Entity Type key of this project");
+        }
+        String mode = node.path("mode").asText("read");
+        if (!"read".equals(mode)) {
+            throw validation("mode", "change".equals(mode)
+                    ? "entity-attach node '" + nodeId + "': mode 'change' is not available yet; use 'read'"
+                    : "entity-attach node '" + nodeId + "' mode must be 'read'");
+        }
+        String key = node.path("key").asText("");
+        if (key.isBlank()) {
+            throw validation("key", "entity-attach node '" + nodeId
+                    + "' requires 'key', the entity's business key, such as ${customer_ref}");
+        }
+        try {
+            com.abada.engine.expression.WorkflowExpressions.compile(key);
+        } catch (com.abada.engine.expression.ExpressionCompileException exception) {
+            throw validation("key", "entity-attach node '" + nodeId + "' key is not a valid expression: "
+                    + exception.getMessage());
+        }
+        String variable = node.path("result_variable").asText("");
+        if (!VARIABLE.matcher(variable).matches()) {
+            throw validation("result_variable", "entity-attach node '" + nodeId
+                    + "' requires 'result_variable', the variable that receives the entity");
+        }
+        return new com.abada.engine.core.model.EntityAttachMeta(nodeId, nodeName, type, key, variable);
     }
 
     private static BpmnValidationIssue entityIssue(String path, String message) {

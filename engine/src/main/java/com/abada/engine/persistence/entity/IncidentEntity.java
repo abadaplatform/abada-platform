@@ -27,7 +27,12 @@ public class IncidentEntity {
          * A call-process child failed or was cancelled, or could not start (inputs
          * or depth), and the call declares no on_error route. Retrying starts a new child.
          */
-        CHILD_FAILED
+        CHILD_FAILED,
+        /**
+         * An entity-attach step could not read its Business Entity (no such key,
+         * erased, or failed integrity check). Retrying reads it again.
+         */
+        ENTITY_NOT_ATTACHED
     }
 
     @Id

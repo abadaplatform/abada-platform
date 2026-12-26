@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CallProcessConfig, ForEachConfig } from '@/types';
+import type { CallProcessConfig, EntityAttachConfig, ForEachConfig } from '@/types';
 import { forEachProblem } from '@/lib/apl/agentFields';
 import { issuesAt } from '@/lib/apl/issues';
 import { CallProcessEditor } from './AgentEditors';
@@ -62,6 +62,32 @@ export const ScriptEditor: React.FC<NodeEditorProps> = ({ node, issues, update }
           onChange={(e) => update({ ...node, scriptConfig: { ...config, format: e.target.value } })}>
           <option value="javascript">JavaScript</option>
         </select>
+      </Field>
+    </Section>
+  );
+};
+
+/** Reading a sealed Business Entity: its type, the key that finds it and the variable that receives it. */
+export const EntityAttachEditor: React.FC<NodeEditorProps> = ({ node, issues, update }) => {
+  const config: EntityAttachConfig = node.entityAttachConfig ?? { entityType: '', key: '', mode: 'read', resultVariable: '' };
+  const set = (patch: Partial<EntityAttachConfig>) => update({ ...node, entityAttachConfig: { ...config, ...patch } });
+  return (
+    <Section id="entity" title="Entity to read"
+      issues={['entity_type', 'key', 'mode', 'result_variable'].flatMap((key) => issuesAt(issues, key))}
+      summary="Read only. The instance keeps the version it read, even if the entity changes later.">
+      <Field label="Entity type" apl="entity_type" issues={issuesAt(issues, 'entity_type')}>
+        <input aria-label="Entity type" value={config.entityType} placeholder="customer_file" className={MONO_INPUT}
+          onChange={(e) => set({ entityType: e.target.value.trim() })} />
+      </Field>
+      <Field label="Business key" apl="key" issues={issuesAt(issues, 'key')}
+        help="An expression that gives the key of the entity. If no sealed entity has this key, the step stops with an incident.">
+        <input aria-label="Business key" value={config.key} placeholder="${customer_ref}" className={MONO_INPUT}
+          onChange={(e) => set({ key: e.target.value })} />
+      </Field>
+      <Field label="Result variable" apl="result_variable" issues={issuesAt(issues, 'result_variable')}
+        help={<>Receives <span className="font-mono text-mineral-teal">id, type, key, version, data</span>. Personal (pii) fields are left out of it.</>}>
+        <input aria-label="Result variable" value={config.resultVariable} placeholder="customer" className={MONO_INPUT}
+          onChange={(e) => set({ resultVariable: e.target.value.trim() })} />
       </Field>
     </Section>
   );

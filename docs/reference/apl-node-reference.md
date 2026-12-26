@@ -55,6 +55,7 @@ BPMN *pattern* it replaces with a simpler, safer shape.
 | `agent` | AI Agent Node | Service Task (external task on `abada:agent`) | The "AI/LLM service task" pattern: probabilistic work as a durable external task |
 | `engine-task` | Engine Task | Service Task (external task on a worker topic) | Camunda external task / generic service task |
 | `script` | Script Step | Script Task | Sandboxed in-transaction JavaScript without Java access; operator opt-in (`ABADA_SCRIPTS_ENABLED`) |
+| `entity-attach` | Attach Entity | none (APL only) | Reads a sealed Business Entity into a variable, pinned to its version |
 | `human-input` (alias `approval-gate`) | Human Input | User Task | Human review task with candidate groups |
 | `decision-table` | DMN Rule Table | Business Rule Task (DMN table) | Camunda DMN table binding — executed by the engine in-transaction |
 | `condition` | Exclusive Gateway | Exclusive Gateway | BPMN exclusive gateway (exactly one branch, with a default flow) |
@@ -77,7 +78,7 @@ BPMN *pattern* it replaces with a simpler, safer shape.
 
 ## 3. Properties shared by every node
 
-All 14 node types share these base fields:
+All node types share these base fields:
 
 | Property | Type | Required | What it does |
 | --- | --- | --- | --- |
@@ -393,6 +394,42 @@ separate, allow-listed mechanism (`ABADA_DELEGATES_ALLOWED_CLASSES`).
     variables.put('shippingTier', variables.orderValue >= 100 ? 'premium' : 'standard');
   next: done
 ```
+
+---
+
+### 4.5a Attach Entity — `entity-attach`
+
+**What it does.** Reads a sealed Business Entity, found by its business key,
+into a variable. The instance keeps the version it read, and the **Entity** tab
+shows which one.
+
+**When to use it.** When a process needs a signed record another process
+produced: a complaint that needs the customer file, a loan that needs the KYC.
+When the whole process is about one entity, declare `metadata.entity` with
+`mode: read` instead and give the key at start.
+
+**BPMN equivalent.** None; in BPMN this is a service task calling a registry.
+
+| Property | Type | Required | What it does |
+| --- | --- | --- | --- |
+| `entity_type` | string | **yes** | Key of an Entity Type of the project. |
+| `key` | expression | **yes** | Gives the business key, for example `${customer_ref}`. |
+| `mode` | string | no | `read`, the default and only mode. |
+| `result_variable` | string | **yes** | Receives `{ id, type, key, version, data }`. `pii` fields are left out of `data`. |
+| `next` | nodeId | **yes** | The node that runs next. |
+
+```yaml
+- id: load_customer
+  type: entity-attach
+  entity_type: customer_kyc
+  key: ${customer_ref}
+  mode: read
+  result_variable: customer
+  next: route
+```
+
+An entity that cannot be read stops the step with an `ENTITY_NOT_ATTACHED`
+incident. See [`business-entities.md`](business-entities.md#attaching-an-entity).
 
 ---
 

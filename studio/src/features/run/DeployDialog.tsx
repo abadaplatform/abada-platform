@@ -2,16 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Braces, Lightbulb, Rocket, RotateCcw, X } from 'lucide-react';
 import { WorkflowFile } from '@/types';
 import { useAiProvidersVersion } from '@/lib/aiProviderEvents';
+import { startEntityType } from '@/lib/run/liveRun';
+import { StartEntityPicker } from './StartEntityPicker';
 import { MotionBackdrop, MotionPanel } from '@/components/ui';
 
 interface DeployDialogProps {
   workflow: WorkflowFile;
+  projectId?: string;
   isOpen: boolean;
   isDeploying: boolean;
   dryRunPassed: boolean;
   defaultPayload: Record<string, unknown>;
   onClose: () => void;
-  onConfirm: (payload: Record<string, unknown>) => Promise<void>;
+  /** `entityKey` names the entity the instance starts on, for a process that declares one. */
+  onConfirm: (payload: Record<string, unknown>, entityKey?: string) => Promise<void>;
   examples?: Record<string, Record<string, unknown>>;
   onGenerateInsightEvidence?: () => Promise<void>;
   insightEvidenceRunning?: boolean;
@@ -20,17 +24,22 @@ interface DeployDialogProps {
 }
 
 export const DeployDialog: React.FC<DeployDialogProps> = ({
-  workflow, isOpen, isDeploying, dryRunPassed, defaultPayload, onClose, onConfirm,
+  workflow, projectId, isOpen, isDeploying, dryRunPassed, defaultPayload, onClose, onConfirm,
   examples, onGenerateInsightEvidence, insightEvidenceRunning = false, startOnly = false,
 }) => {
-  const [payloadText, setPayloadText] = useState(() => JSON.stringify(defaultPayload, null, 2));
+  // Compared as text: the caller builds the default again on every render, and that must not undo what was typed.
+  const defaultText = JSON.stringify(defaultPayload, null, 2);
+  const [payloadText, setPayloadText] = useState(defaultText);
   const [error, setError] = useState<string | null>(null);
+  const [entityKey, setEntityKey] = useState('');
+  const entityType = startEntityType(workflow);
 
   useEffect(() => {
     if (!isOpen) return;
-    setPayloadText(JSON.stringify(defaultPayload, null, 2));
+    setPayloadText(defaultText);
     setError(null);
-  }, [defaultPayload, isOpen, workflow.id]);
+    setEntityKey('');
+  }, [defaultText, isOpen, workflow.id]);
 
   const aiProvidersVersion = useAiProvidersVersion();
   useEffect(() => {
@@ -43,8 +52,9 @@ export const DeployDialog: React.FC<DeployDialogProps> = ({
     try {
       const parsed = JSON.parse(payloadText || '{}');
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Payload must be a JSON object');
+      if (entityType && !entityKey.trim()) throw new Error('Choose the entity this process starts on.');
       setError(null);
-      await onConfirm(parsed);
+      await onConfirm(parsed, entityType ? entityKey.trim() : undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -66,6 +76,10 @@ export const DeployDialog: React.FC<DeployDialogProps> = ({
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>This exact workflow revision has not completed a Dry Run. You can deploy anyway after reviewing the live payload.</span>
             </div>
+          )}
+          {entityType && (
+            <StartEntityPicker projectId={projectId} typeKey={entityType} value={entityKey} disabled={isDeploying}
+              onChange={(key) => { setEntityKey(key); setError(null); }} />
           )}
           <div className="rounded-xl border border-[#3A322E] bg-[#1A1614] overflow-hidden">
             <div className="px-3 py-2 border-b border-[#3A322E] text-[10px] font-semibold text-[#2A9D8F] flex items-center gap-1"><Braces className="w-3 h-3" /> LIVE INPUT PAYLOAD</div>

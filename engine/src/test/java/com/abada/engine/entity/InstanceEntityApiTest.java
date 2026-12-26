@@ -64,13 +64,14 @@ class InstanceEntityApiTest {
         ResponseEntity<Map<String, Object>> imported = rest.exchange("/v1/projects/{p}/import", HttpMethod.POST,
                 new HttpEntity<>(demoZip(), zip), MAP, projectId);
         assertThat(imported.getStatusCode()).as("%s", imported.getBody()).isEqualTo(HttpStatus.OK);
-        Map<String, Object> document = rest.exchange("/v1/projects/{p}/documents", HttpMethod.GET,
-                new HttpEntity<>(headers("alice")), LIST, projectId).getBody().getFirst();
-        HttpHeaders deploy = headers("alice");
-        deploy.setIfMatch("\"" + document.get("revision") + "\"");
-        ResponseEntity<Map<String, Object>> deployed = rest.exchange("/v1/projects/{p}/documents/{d}/deploy",
-                HttpMethod.POST, new HttpEntity<>(deploy), MAP, projectId, document.get("id"));
-        assertThat(deployed.getStatusCode()).as("%s", deployed.getBody()).isEqualTo(HttpStatus.OK);
+        for (Map<String, Object> document : rest.exchange("/v1/projects/{p}/documents", HttpMethod.GET,
+                new HttpEntity<>(headers("alice")), LIST, projectId).getBody()) {
+            HttpHeaders deploy = headers("alice");
+            deploy.setIfMatch("\"" + document.get("revision") + "\"");
+            ResponseEntity<Map<String, Object>> deployed = rest.exchange("/v1/projects/{p}/documents/{d}/deploy",
+                    HttpMethod.POST, new HttpEntity<>(deploy), MAP, projectId, document.get("id"));
+            assertThat(deployed.getStatusCode()).as("%s", deployed.getBody()).isEqualTo(HttpStatus.OK);
+        }
     }
 
     @Test
@@ -115,6 +116,28 @@ class InstanceEntityApiTest {
         assertThat(sealed.get("entity")).asInstanceOf(
                 org.assertj.core.api.InstanceOfAssertFactories.map(String.class, Object.class))
                 .containsEntry("headVersion", 1).containsEntry("createdByInstanceId", instanceId);
+    }
+
+    @Test
+    void theComplaintReadsTheSealedFileAndShowsWhichVersion() {
+        String producer = start();
+        complete(producer, Map.of("full_name", "Amina Kabila", "country", "CD", "monthly_income", 500));
+        decide(producer);
+
+        String complaint = engine.startProcess(projectId, "customer_complaint_demo", "alice", Map.of()).getId();
+        complete(complaint, Map.of("customer_ref", "CF-CD-000001", "complaint", "Card refused"));
+
+        Map<String, Object> read = entity(complaint, "alice");
+        assertThat(read).containsEntry("state", "NONE");
+        assertThat((List<?>) read.get("attached")).singleElement().asInstanceOf(
+                org.assertj.core.api.InstanceOfAssertFactories.map(String.class, Object.class))
+                .containsEntry("businessKey", "CF-CD-000001").containsEntry("version", 1)
+                .containsEntry("activityId", "load_file");
+        // Rated high from the income: the file it read routed the complaint.
+        assertThat(tasks.getTasksForProcessInstance(complaint)).filteredOn(task -> !task.isCompleted())
+                .singleElement().satisfies(task -> assertThat(task.getTaskDefinitionKey()).isEqualTo("escalate"));
+        assertThat(engine.getProcessInstanceById(complaint).getVariables().get("customer").toString())
+                .contains("risk_level=high").doesNotContain("Amina");
     }
 
     @Test

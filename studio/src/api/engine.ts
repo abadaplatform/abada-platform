@@ -249,7 +249,8 @@ export interface EngineInfoResponse {
 }
 
 /** What stopped a token: failed work, an exhausted loop, or a message with no correlation key. */
-export type IncidentKind = 'WORK_FAILED' | 'LOOP_EXHAUSTED' | 'MISSING_CORRELATION_KEY' | 'TOOL_OUTCOME_UNKNOWN';
+export type IncidentKind = 'WORK_FAILED' | 'LOOP_EXHAUSTED' | 'MISSING_CORRELATION_KEY' | 'TOOL_OUTCOME_UNKNOWN'
+  | 'ENTITY_NOT_ATTACHED';
 
 /** An operator-visible runtime incident (`GET /v1/projects/{projectId}/incidents`). */
 /** A Business Entity of a project (ADR-004): read-only, created by sealing processes. */
@@ -323,6 +324,21 @@ export interface InstanceEntityDTO {
   businessKey: string | null;
   entity: EntitySummaryDTO | null;
   fields: DraftEntityFieldDTO[];
+  /** The entities the instance read, oldest first, each pinned to the version it read. */
+  attached: AttachedEntityDTO[];
+}
+
+export interface AttachedEntityDTO {
+  entityId: string;
+  typeKey: string;
+  businessKey: string;
+  /** The version the instance read. */
+  version: number;
+  /** The entity's version today. */
+  headVersion: number;
+  /** The step that read it; null when the instance started on it. */
+  activityId: string | null;
+  attachedAt: string;
 }
 
 export interface DefinitionVersionDTO {
@@ -722,10 +738,11 @@ export class EngineAPI {
   /**
    * Starts a new process instance using the authenticated user's identity.
    */
-  static async startProcess(processId: string, variables: Record<string, unknown> = {}, projectId?: string): Promise<{ processInstanceId: string }> {
+  static async startProcess(processId: string, variables: Record<string, unknown> = {}, projectId?: string,
+    entityKey?: string): Promise<{ processInstanceId: string }> {
     const username = getUserFromToken(keycloak.tokenParsed)?.username || 'studio_user';
     const path = projectId
-      ? `/projects/${projectId}/processes/${encodeURIComponent(processId)}/start`
+      ? `/projects/${projectId}/processes/${encodeURIComponent(processId)}/start${entityKey ? `?entityKey=${encodeURIComponent(entityKey)}` : ''}`
       : `/processes/start?processId=${encodeURIComponent(processId)}&username=${encodeURIComponent(username)}`;
     const res = await authenticatedFetch(`${this.BASE_URL}${path}`, {
       method: 'POST',

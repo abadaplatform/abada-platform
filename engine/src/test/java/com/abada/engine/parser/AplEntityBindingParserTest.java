@@ -41,7 +41,7 @@ class AplEntityBindingParserTest {
         assertThatThrownBy(() -> parser.parse(document("""
                   entity:
                     type: customer_kyc
-                    mode: read
+                    mode: change
                     seal_on: start
                     mapping:
                       Full-Name: ${a}
@@ -57,6 +57,56 @@ class AplEntityBindingParserTest {
                     mapping: {}
                 """))).isInstanceOf(BpmnValidationException.class)
                 .hasMessageContaining("at least one entity field");
+    }
+
+    @Test
+    void compilesAReadBindingWhichSealsNothing() {
+        EntityBindingMeta binding = parser.parse(document("""
+                  entity:
+                    type: customer_kyc
+                    mode: read
+                    result_variable: customer
+                """)).getEntityBinding();
+        assertThat(binding.mode()).isEqualTo(EntityBindingMeta.Mode.READ);
+        assertThat(binding.resultVariable()).isEqualTo("customer");
+        assertThat(binding.mapping()).isEmpty();
+
+        assertThatThrownBy(() -> parser.parse(document("""
+                  entity:
+                    type: customer_kyc
+                    mode: read
+                    mapping: { country: "${country}" }
+                """))).isInstanceOf(BpmnValidationException.class)
+                .satisfies(error -> assertThat(((BpmnValidationException) error).getIssues())
+                        .extracting(issue -> issue.path())
+                        .containsExactly("/metadata/entity/mapping", "/metadata/entity/result_variable"));
+    }
+
+    @Test
+    void anAttachNodeNeedsATypeAKeyAndAVariable() {
+        for (String broken : new String[] {"key: '${ref}', result_variable: c", "entity_type: t, result_variable: c",
+                "entity_type: t, key: '${ref}'", "entity_type: t, key: '${ref +}', result_variable: c",
+                "entity_type: t, key: '${ref}', result_variable: c, mode: change"}) {
+            assertThatThrownBy(() -> parser.parse(attach(broken))).as(broken)
+                    .isInstanceOf(BpmnValidationException.class).hasMessageContaining("entity-attach node 'load'");
+        }
+        var node = parser.parse(attach("entity_type: t, key: '${ref}', result_variable: c")).getEntityAttach("load");
+        assertThat(node.typeKey()).isEqualTo("t");
+        assertThat(node.keyExpression()).isEqualTo("${ref}");
+        assertThat(node.resultVariable()).isEqualTo("c");
+    }
+
+    private static byte[] attach(String fields) {
+        return ("""
+                version: abada.io/v1
+                metadata: { key: reader, name: Reader }
+                flow:
+                  entry: start
+                  nodes:
+                    - { id: start, type: webhook, next: load }
+                    - { id: load, type: entity-attach, next: done, %s }
+                    - { id: done, type: end }
+                """.formatted(fields)).getBytes(StandardCharsets.UTF_8);
     }
 
     private static byte[] document(String entity) {

@@ -65,19 +65,26 @@ public class ProjectProcessController {
                         ApiErrorCode.RESOURCE_NOT_FOUND, "Project process definition not found"));
     }
 
+    /**
+     * Starts an instance. {@code entityKey} names the Business Entity a process
+     * declared {@code metadata.entity.mode: read} starts on.
+     */
     @PostMapping("/processes/{processKey}/start")
     public ResponseEntity<ProcessStartResponse> start(@PathVariable String projectId,
             @PathVariable String processKey,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestParam(required = false) String entityKey,
             @RequestBody(required = false) Map<String, Object> variables) {
         access.requireActive(projectId, Role.OPERATOR);
         Map<String, Object> initial = variables == null ? Map.of() : variables;
         String actor = IdentityContext.get().map(identity -> identity.username()).orElse("system");
-        var request = Map.of("projectId", projectId, "processKey", processKey,
-                "actor", actor, "variables", initial);
+        // entityKey joins the fingerprint only when given, so keys used before it existed still match.
+        Map<String, Object> request = new java.util.HashMap<>(Map.of("projectId", projectId, "processKey", processKey,
+                "actor", actor, "variables", initial));
+        if (entityKey != null) request.put("entityKey", entityKey);
         return ResponseEntity.ok(idempotency.execute(idempotencyKey, "project.process.start", request,
                 new TypeReference<ProcessStartResponse>() {}, () -> new ProcessStartResponse(
-                        engine.startProcess(projectId, processKey, actor, initial).getId())));
+                        engine.startProcess(projectId, processKey, actor, initial, entityKey).getId())));
     }
 
     @GetMapping("/instances")

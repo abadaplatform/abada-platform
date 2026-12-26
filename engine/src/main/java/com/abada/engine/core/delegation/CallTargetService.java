@@ -34,6 +34,10 @@ public class CallTargetService {
     /** A call to a process the project does not have, or inputs the child does not declare. */
     public static final String CALL_CODE = "ABADA-APL-CALL-001";
 
+    private static final String STARTS_ON_ENTITY = "', which starts on an entity (metadata.entity.mode: read)";
+    private static final String READ_IN_CHILD = "Pass the business key as an input and read the entity in the called"
+            + " process with an entity-attach node";
+
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private static final TypeReference<Map<String, CallTarget>> TARGETS = new TypeReference<>() {};
 
@@ -80,6 +84,11 @@ public class CallTargetService {
                         "Deploy '" + call.processKey() + "' first, then deploy this process"));
                 continue;
             }
+            if (startsOnAnEntity(child)) {
+                errors.add(error(call.id(), pointer + "/process", "call-process node '" + call.id() + "' calls '"
+                        + call.processKey() + STARTS_ON_ENTITY, READ_IN_CHILD));
+                continue;
+            }
             Map<String, String> declared = declaredTypes(child);
             if (!declared.isEmpty()) {
                 for (String input : call.inputs().keySet()) {
@@ -105,6 +114,11 @@ public class CallTargetService {
                     errors.add(error(nodeId, pointer + "/process", "agent node '" + nodeId + "' delegates to '"
                             + delegate.process() + "', which is not deployed in this project",
                             "Deploy '" + delegate.process() + "' first, then deploy this process"));
+                    continue;
+                }
+                if (startsOnAnEntity(child)) {
+                    errors.add(error(nodeId, pointer + "/process", "agent node '" + nodeId + "' delegates to '"
+                            + delegate.process() + STARTS_ON_ENTITY, READ_IN_CHILD));
                     continue;
                 }
                 Map<String, String> declared = declaredTypes(child);
@@ -186,6 +200,17 @@ public class CallTargetService {
         schema.put("properties", properties);
         schema.put("additionalProperties", false);
         return schema;
+    }
+
+    /** Whether the child declares {@code metadata.entity.mode: read}: only a start request can name its entity. */
+    private static boolean startsOnAnEntity(ProcessDefinitionEntity child) {
+        if (DefinitionSchema.from(child.getSchemaType()) != DefinitionSchema.APL_NATIVE) return false;
+        try {
+            return "read".equals(YAML.readTree(child.getBpmnXml()).path("metadata").path("entity").path("mode")
+                    .asText());
+        } catch (IOException exception) {
+            return false;
+        }
     }
 
     private static Map<String, String> declaredTypes(ProcessDefinitionEntity child) {

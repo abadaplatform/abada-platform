@@ -10,7 +10,7 @@ export interface EntityTypeUse {
   fields: string[];
 }
 
-/** The current version of every deployed process that names the type in `metadata.entity`. */
+/** The current version of every deployed process that creates entities of the type. */
 export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string): EntityTypeUse[] {
   const current = new Map<string, ProcessDefinitionDTO>();
   for (const definition of definitions) {
@@ -20,7 +20,8 @@ export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string)
     if (definition.schemaType !== 'APL_NATIVE' || !definition.bpmnXml) return [];
     try {
       const entity = parse(definition.bpmnXml)?.metadata?.entity;
-      if (entity?.type !== typeKey) return [];
+      // A process in read mode starts on an entity: it maps no field and pins no type version.
+      if (entity?.type !== typeKey || entity.mode === 'read') return [];
       return [{ processKey: definition.id, name: definition.name || definition.id, version: definition.version,
 
         // Linked task forms fill fields the source does not map; only the engine knows them all.

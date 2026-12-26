@@ -38,6 +38,8 @@ public class ParsedProcessDefinition implements Serializable {
     private Map<String, ReviewedByMeta> reviews = Map.of();
     /** The {@code metadata.entity} block (ADR-004), or null for a process without one. */
     private EntityBindingMeta entityBinding;
+    /** The {@code entity-attach} nodes (ADR-004, B3), by node id. */
+    private Map<String, EntityAttachMeta> entityAttaches = Map.of();
 
     /** A node's {@code evidence: { payloads, retention_days }}; null fields leave the project's setting. */
     public record EvidenceOverride(String payloads, Integer retentionDays) implements java.io.Serializable {}
@@ -132,6 +134,20 @@ public class ParsedProcessDefinition implements Serializable {
     /** The {@code metadata.entity} block, or null when the process declares none. */
     public EntityBindingMeta getEntityBinding() {
         return entityBinding;
+    }
+
+    /** Declares the {@code entity-attach} nodes (set once by the parser). */
+    public ParsedProcessDefinition withEntityAttaches(Map<String, EntityAttachMeta> declared) {
+        this.entityAttaches = Collections.unmodifiableMap(new LinkedHashMap<>(declared));
+        return this;
+    }
+
+    public Map<String, EntityAttachMeta> getEntityAttaches() {
+        return entityAttaches;
+    }
+
+    public EntityAttachMeta getEntityAttach(String activityId) {
+        return entityAttaches.get(activityId);
     }
 
     public Set<String> getSensitiveVariables() {
@@ -479,6 +495,7 @@ public class ParsedProcessDefinition implements Serializable {
         ids.addAll(serviceTasks.keySet());
         ids.addAll(scriptTasks.keySet());
         ids.addAll(decisionTables.keySet());
+        ids.addAll(entityAttaches.keySet());
         ids.addAll(flowGraph.keySet());
         flowGraph.values().forEach(ids::addAll);
         return ids;
@@ -600,6 +617,7 @@ public class ParsedProcessDefinition implements Serializable {
         }
         if (scriptTasks.containsKey(id)) return scriptTasks.get(id).name();
         if (decisionTables.containsKey(id)) return decisionTables.get(id).name();
+        if (entityAttaches.containsKey(id)) return entityAttaches.get(id).name();
         if (events.containsKey(id)) {
             return events.get(id).name();
         }

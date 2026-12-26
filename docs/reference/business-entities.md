@@ -1,8 +1,8 @@
-# Business Entities (B2: create and seal)
+# Business Entities (create, seal, attach)
 
-Status: **engine side of B2 implemented.** A process in `create` mode seals a
-signed, verifiable entity when it completes. Attaching entities to other
-processes is B3, change requests are B4, crypto-shredding and offline
+Status: **B2 and B3 implemented.** A process in `create` mode seals a signed,
+verifiable entity when it completes; another process attaches it, read only, at
+start or mid-run. Change requests are B4, crypto-shredding and offline
 verification are B5 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing here changes a process without `metadata.entity`.
@@ -30,7 +30,7 @@ metadata:
   name: KYC onboarding
   entity:
     type: customer_kyc        # an Entity Type of the project (entity-types.md)
-    mode: create              # the only mode today
+    mode: create              # create | read (see Attaching an entity)
     seal_on: end              # sealed when the instance completes
     mapping:                  # entity field: expression over the instance variables
       full_name: ${applicant.name}
@@ -164,6 +164,72 @@ On PostgreSQL, triggers refuse `UPDATE` and `DELETE` on `entity_versions`,
 role including the table owner. Someone who can disable triggers can still
 edit a row: verification detects it.
 
+## Attaching an entity
+
+A process reads a sealed entity in one of two ways. Both are read only: the
+instance never changes the entity.
+
+**At start**, when the process is about one entity:
+
+```yaml
+metadata:
+  key: kyc_review
+  name: KYC review
+  entity:
+    type: customer_kyc
+    mode: read
+    result_variable: customer
+```
+
+The start request names the entity:
+`POST /v1/projects/{projectId}/processes/kyc_review/start?entityKey=KYC-CD-000001`.
+Without `entityKey` the request is refused (`400`), as is an `entityKey` for a
+process that does not declare `mode: read`. When the entity cannot be attached
+(`422`), no instance is created. `mapping` and `seal_on` do not apply.
+
+**Mid-run**, when the key is known later, or for several entities:
+
+```yaml
+- id: load_customer
+  type: entity-attach
+  entity_type: customer_kyc
+  key: ${customer_ref}        # expression giving the business key
+  mode: read                  # the only mode today
+  result_variable: customer
+  next: route
+```
+
+Either way the variable receives:
+
+```json
+{ "id": "…", "type": "customer_kyc", "key": "KYC-CD-000001", "version": 1,
+  "data": { "country": "CD", "risk_level": "medium", "status": "active" } }
+```
+
+so later expressions read `${customer.data.risk_level}`.
+
+- **The version is pinned.** The instance reads the entity's current version
+  and keeps it: a later version changes neither the variable nor the lineage. A
+  step that runs again, in a loop, reads and records the version current then.
+- **`pii` fields are left out** of `data`. Variables are stored in clear and
+  would outlive the erasure of the entity's data key (B5). Members who may read
+  them see them in the entity itself, from the **Entity** tab.
+- **Integrity first.** The engine verifies the whole chain before it reads. An
+  entity that fails, was erased or does not exist is not attached.
+- **Lineage.** Each read is a row of `entity_links` (`READ_BY`, version,
+  instance, step) and an `ENTITY_ATTACHED` history entry, written in the
+  transaction that reads. Neither holds field values.
+- **When a step cannot attach**, its token stops with the incident
+  `ENTITY_NOT_ATTACHED`, which says why. Correct the variable, then retry.
+- **Replay** of an instance (Insight) gives each step the version the original
+  instance read, not the current one.
+- **At deployment**, the Entity Type must exist in the project
+  (`ABADA-APL-ENTITY-002`), and calling a process that starts on an entity is
+  refused (`ABADA-APL-CALL-001`).
+
+To try it, use the second process of
+[`examples/entity-demo`](../../examples/entity-demo/README.md).
+
 ## API
 
 All routes are project-scoped and read-only; there is no direct write route.
@@ -177,8 +243,8 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 | `GET /v1/projects/{projectId}/entities/{entityId}/versions/{n}` | The stored content with its hashes, signature and key id. `pii` values are decrypted for members with OPERATOR, MAINTAINER or OWNER; other members see `{"$pii": …}`. |
 | `GET /v1/projects/{projectId}/entities/{entityId}/verify` | `{ valid, headVersion, versions[{version, contentIntact, chainIntact, signatureValid, keyId}], problems[] }`, recomputed from what is stored. |
 | `GET /v1/projects/{projectId}/entities/signing-keys` | Public keys (X.509 SubjectPublicKeyInfo DER, base64), status and dates. |
-
-| `GET /v1/projects/{projectId}/instances/{instanceId}/entity` | The entity of one instance, draft or sealed (below). |
+| `GET /v1/projects/{projectId}/instances/{instanceId}/entity` | The entity the instance creates, draft or sealed, and the ones it read (below). |
+| `POST /v1/projects/{projectId}/processes/{processKey}/start?entityKey=` | Starts an instance; `entityKey` names the entity a process in `read` mode starts on. |
 
 ### The entity of an instance
 
@@ -189,6 +255,10 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
   "fields": [
     { "name": "country", "type": "string", "label": null, "required": true, "classification": "public",
       "expression": "${country}", "state": "READY", "blocking": false, "value": "CD", "problem": null }
+  ],
+  "attached": [
+    { "entityId": "…", "typeKey": "customer_kyc", "businessKey": "KYC-CD-000001", "version": 1,
+      "headVersion": 2, "activityId": "load_customer", "attachedAt": "…" }
   ]
 }
 ```
@@ -196,6 +266,9 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 - `state` is `NONE` (the process version declares no entity), `DRAFT`, `SEALED`
   (`entity` holds the summary, `fields` is empty: read the version) or
   `NOT_CREATED` (the instance ended without sealing).
+- `attached` lists what the instance read, oldest first, in every state.
+  `version` is what it read, `headVersion` the entity's version today;
+  `activityId` is null when the instance started on the entity.
 - A field is `READY`, `WAITING` (no value yet; `problem` says why when the
   expression could not be evaluated) or `INVALID` (the Entity Type refuses the
   value, with the same check as the seal: completing now would fail).
@@ -217,6 +290,15 @@ instance view in Operations. While the process runs it shows the draft: which
 fields have a value, which still wait, and any value that would block the end.
 Once the instance completes, the same tab shows the sealed entity.
 
+Entities the instance read are listed in the same tab under **Attached, read
+only**: key, type, the version read, the step that read it (or that the
+instance started on it), and a line when a newer version exists. **Show data**
+opens that version.
+
+In the Designer, **Attach entity** is in the *Work* group of the palette.
+Starting a process that declares `mode: read` asks for the entity, with the
+keys of that type as suggestions.
+
 Operations → a process → **Entities** opens the project's entities: filter by
 type or business key, then pick one to see its data, the expression each field
 came from, the process and instance that sealed it (**Open instance** goes to
@@ -230,6 +312,9 @@ problem it finds.
 - Per-field provenance names the mapping expression and the instance; the
   node and the actor kind that wrote each variable need variable-writer
   tracking in the engine.
-- `read` and `change` modes, `entity-attach` and `entity-seal` nodes (B3, B4).
+- `change` mode and the `entity-seal` node (B4). `read` is the only mode of
+  `entity-attach`.
+- A called process (`call-process`, `for-each`, `delegates`) cannot start on an
+  entity: pass the key as an input and attach it inside.
 - Retention, legal hold, crypto-shredding, offline verifier, key rotation
   command (B5).

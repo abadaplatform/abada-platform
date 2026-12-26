@@ -179,6 +179,12 @@ describe('types used by deployed processes', () => {
     expect(usesOfType([definition(1, '')], 'other')).toEqual([]);
   });
 
+  it('leaves out a process that only reads entities of the type', () => {
+    const reader = { ...definition(1, ''), bpmnXml:
+      'metadata: { key: kyc, entity: { type: customer_kyc, mode: read, result_variable: customer } }' };
+    expect(usesOfType([reader], 'customer_kyc')).toEqual([]);
+  });
+
   it('lists what stops the next deployment', () => {
     const saved = modelOf(kyc);
     const uses = usesOfType([definition(1, 'country: "${c}", risk_level: "${r}", full_name: "${n}"')], 'customer_kyc');

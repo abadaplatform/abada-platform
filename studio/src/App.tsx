@@ -453,7 +453,7 @@ export default function App() {
     return { processKey, version: current.version };
   };
 
-  const handleDeploy = async (payload: Record<string, unknown>) => {
+  const handleDeploy = async (payload: Record<string, unknown>, entityKey?: string) => {
     if (isDeploying) return;
     setIsDeploying(true);
     setShowLogPanel(true);
@@ -501,7 +501,7 @@ export default function App() {
         .filter((issue) => !known.has(`${issue.code} ${issue.path ?? ''} ${issue.message}`));
       if (deployIssues.length > 0) setSimulationLogs(prev => [...prev, ...issuesToLogs(deployIssues, currentWorkflow.nodes)]);
       const warningCount = validation.issues.length + deployIssues.length;
-      const { processInstanceId } = await EngineAPI.startProcess(response.processKey, payload, activeProject?.id);
+      const { processInstanceId } = await EngineAPI.startProcess(response.processKey, payload, activeProject?.id, entityKey);
       const instance = await EngineAPI.getInstance(processInstanceId, activeProject?.id);
       setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-2`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Abada Engine', nodeType: 'event', status: 'success', message: `${gitManaged ? 'Using' : 'Deployed'} [${response.processKey}] v${response.version}: started live instance ${processInstanceId}.` }]);
       setShowDeployDialog(false);
@@ -964,6 +964,7 @@ export default function App() {
       {showDeployDialog && <DeployDialog
         startOnly={gitManaged}
         workflow={currentWorkflow}
+        projectId={activeProject?.id}
         isOpen={showDeployDialog}
         isDeploying={isDeploying}
         dryRunPassed={dryRunFingerprint === computeDryRunFingerprint(currentWorkflow)}

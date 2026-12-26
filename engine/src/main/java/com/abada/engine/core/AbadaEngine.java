@@ -82,6 +82,7 @@ public class AbadaEngine {
     private final com.abada.engine.forms.FormSnapshotService formSnapshots;
     private final com.abada.engine.entity.EntityBindingService entityBindings;
     private final com.abada.engine.entity.EntitySealService entitySeals;
+    private final com.abada.engine.entity.EntityAttachService entityAttachments;
     private final com.abada.engine.files.ProcessFileService processFiles;
     private final com.abada.engine.core.replay.StartInputService startInputs;
     private final com.abada.engine.core.agent.DecisionInputEvidenceRecorder decisionInputs;
@@ -140,7 +141,9 @@ public class AbadaEngine {
             com.abada.engine.forms.FormSnapshotService formSnapshots,
             com.abada.engine.files.ProcessFileService processFiles,
             com.abada.engine.entity.EntityBindingService entityBindings,
-            com.abada.engine.entity.EntitySealService entitySeals) {
+            com.abada.engine.entity.EntitySealService entitySeals,
+            com.abada.engine.entity.EntityAttachService entityAttachments) {
+        this.entityAttachments = entityAttachments;
         this.formSnapshots = formSnapshots;
         this.entityBindings = entityBindings;
         this.entitySeals = entitySeals;
@@ -412,6 +415,18 @@ public class AbadaEngine {
     public ProcessInstance startProcess(String projectId,
             @SpanTag("process.definition.id") String processDefinitionId, String username,
             Map<String, Object> initialVariables) {
+        return startProcess(projectId, processDefinitionId, username, initialVariables, null);
+    }
+
+    /**
+     * Starts an instance on the Business Entity with this business key (ADR-004,
+     * B3). A process declared {@code metadata.entity.mode: read} needs one, any
+     * other process refuses one; its Entity Type is the one the process declares.
+     */
+    @AtomicRuntimeCommand
+    public ProcessInstance startProcess(String projectId,
+            @SpanTag("process.definition.id") String processDefinitionId, String username,
+            Map<String, Object> initialVariables, String entityKey) {
         Timer.Sample sample = engineMetrics.startProcessTimer();
         Span span = tracer.spanBuilder("abada.process.start").startSpan();
 
@@ -431,7 +446,8 @@ public class AbadaEngine {
                         + ". Add a provider and its API key in Studio Settings > AI Providers.");
             }
 
-            ProcessInstance instance = launch(deployment, definition, projectId, username, initialVariables, null);
+            ProcessInstance instance = launch(deployment, definition, projectId, username, initialVariables, null,
+                    entityKey);
             span.setAttribute("process.instance.id", instance.getId());
             span.setAttribute("process.definition.id", processDefinitionId);
             span.setAttribute("process.definition.name", definition.getName());
@@ -454,7 +470,7 @@ public class AbadaEngine {
      */
     private ProcessInstance launch(ProcessDefinitionEntity deployment, ParsedProcessDefinition definition,
             String projectId, String username, Map<String, Object> initialVariables,
-            ProcessInstance.Lineage lineage) {
+            ProcessInstance.Lineage lineage, String entityKey) {
         String processDefinitionId = definition.getId();
         ProcessInstance instance = new ProcessInstance(definition);
         instance.setProcessDefinitionDeploymentId(deployment.getDeploymentId());
@@ -462,6 +478,8 @@ public class AbadaEngine {
         instance.putAllVariables(initialVariables);
         instance.setStartedBy(username != null && !username.isBlank() ? username : "system");
         instance.setLineage(lineage);
+        instance.setEntityAttacher(entityAttachments.current(projectId));
+        attachEntityAtStart(instance, entityKey);
 
         engineMetrics.recordProcessStarted(processDefinitionId);
         log.info("Started process instance: {} of definition: {} by user: {}",
@@ -489,6 +507,7 @@ public class AbadaEngine {
             started.put("depth", lineage.depth());
         }
         historyService.record("PROCESS_STARTED", instance, definition.getStartEventId(), started);
+        entityAttachments.record(instance);
         if (lineage == null) {
             // Root starts only: a child's inputs come from its parent, and replaying the parent replays them.
             startInputs.record(instance, deployment.getDeploymentId(), initialVariables, Instant.now());
@@ -499,6 +518,33 @@ public class AbadaEngine {
 
         armWork(instance, userTasks);
         return instance;
+    }
+
+    /** The entity a {@code read} process starts on; a wrong or missing one refuses the start. */
+    private static void attachEntityAtStart(ProcessInstance instance, String entityKey) {
+        var binding = instance.getDefinition().getEntityBinding();
+        boolean reads = binding != null
+                && binding.mode() == com.abada.engine.core.model.EntityBindingMeta.Mode.READ;
+        boolean given = entityKey != null && !entityKey.isBlank();
+        if (!reads && !given) return;
+        String process = "Process '" + instance.getDefinition().getId() + "'";
+        if (!reads) {
+            throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    com.abada.engine.api.ApiErrorCode.INVALID_REQUEST, process + " does not start on an entity;"
+                            + " declare metadata.entity with mode: read, or start it without entityKey");
+        }
+        if (!given) {
+            throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    com.abada.engine.api.ApiErrorCode.INVALID_REQUEST, process + " starts on an entity of type '"
+                            + binding.typeKey() + "': give its business key as entityKey");
+        }
+        try {
+            instance.attachEntityAtStart(binding, entityKey);
+        } catch (EntityAttacher.RefusedException refused) {
+            throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
+                    com.abada.engine.api.ApiErrorCode.ENGINE_COMMAND_REJECTED, process + " cannot start: "
+                            + refused.getMessage());
+        }
     }
 
     // Overloaded version for backward compatibility
@@ -905,7 +951,7 @@ public class AbadaEngine {
         }
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, call.id(),
-                        instance.getRootInstanceId(), depth));
+                        instance.getRootInstanceId(), depth), null);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("childInstanceId", child.getId());
         details.put("processKey", target.processKey());
@@ -949,7 +995,7 @@ public class AbadaEngine {
         }
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, activityId,
-                        instance.getRootInstanceId(), instance.getCallDepth() + 1, startedByAgentJson));
+                        instance.getRootInstanceId(), instance.getCallDepth() + 1, startedByAgentJson), null);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("childInstanceId", child.getId());
         details.put("processKey", target.processKey());
@@ -1228,7 +1274,7 @@ public class AbadaEngine {
         // The row names its child before the child can end, so its CHILD_DONE job always finds it.
         ProcessInstance child = launch(childDeployment, childDefinition, instance.getProjectId(),
                 instance.getStartedBy(), inputs, new ProcessInstance.Lineage(instance.getId(), tokenId, call.id(),
-                        instance.getRootInstanceId(), depth));
+                        instance.getRootInstanceId(), depth), null);
         row.setState(com.abada.engine.persistence.entity.ForEachItemEntity.State.RUNNING);
         row.setChildInstanceId(child.getId());
         forEachItems.save(row);
@@ -1552,6 +1598,7 @@ public class AbadaEngine {
         instance.setSuspended(entity.isSuspended());
         instance.setProcessDefinitionDeploymentId(entity.getProcessDefinitionDeploymentId());
         instance.setProjectId(entity.getProjectId());
+        instance.setEntityAttacher(entityAttachments.current(entity.getProjectId()));
         instance.setEntityVersion(entity.getEntityVersion());
         instance.setStartedBy(entity.getStartedBy());
         if (entity.getParentInstanceId() != null) {
@@ -2354,6 +2401,7 @@ public class AbadaEngine {
     }
 
     private void persistRuntimeState(ProcessInstance instance) {
+        entityAttachments.record(instance);
         persistRuntimeState(instance, convertToEntity(instance));
     }
 

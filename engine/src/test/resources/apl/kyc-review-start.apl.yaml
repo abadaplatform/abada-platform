@@ -1,0 +1,21 @@
+version: abada.io/v1
+metadata:
+  key: kyc_review
+  name: Customer review
+  entity:
+    type: customer_kyc
+    mode: read
+    result_variable: customer
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: review
+    - id: review
+      type: human-input
+      description: Review the customer
+      assignees: [kyc]
+      next: done
+    - id: done
+      type: end

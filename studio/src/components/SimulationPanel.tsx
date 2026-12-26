@@ -12,6 +12,7 @@ import {
   GitFork,
   Zap,
   Circle,
+  Database,
   Clock,
   GripVertical,
   Workflow
@@ -81,6 +82,8 @@ export const SimulationPanel: React.FC<SimulationPanelProps> = ({
         return <Workflow className="w-3.5 h-3.5 text-saffron" />;
       case 'script':
         return <Terminal className="w-3.5 h-3.5 text-mineral-teal" />;
+      case 'entity-attach':
+        return <Database className="w-3.5 h-3.5 text-sage-green" />;
       case 'gateway':
         return <GitFork className="w-3.5 h-3.5 text-saffron" />;
       case 'event':

@@ -37,7 +37,8 @@ export type APLNode =
   | APLTimerNode
   | APLSignalNode
   | APLCallProcessNode
-  | APLForEachNode;
+  | APLForEachNode
+  | APLEntityAttachNode;
 /**
  * This interface was referenced by `APLDocument`'s JSON-Schema
  * via the `definition` "nodeId".
@@ -130,7 +131,8 @@ export type NodeType =
   | 'timer'
   | 'signal'
   | 'call-process'
-  | 'for-each';
+  | 'for-each'
+  | 'entity-attach';
 
 /**
  * Abada Process Language (APL) abada.io/v1. Owned by the engine; Studio types are generated from it.
@@ -154,7 +156,7 @@ export interface APLMetadata {
    */
   variables?: VariableDeclaration[];
   /**
-   * Business Entity this process creates (ADR-004). The entity is sealed as version 1 when the instance completes; only mapped fields enter it.
+   * Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable.
    */
   entity?: {
     /**
@@ -162,19 +164,23 @@ export interface APLMetadata {
      */
     type: string;
     /**
-     * create seals a new entity; read and change arrive with later versions.
+     * create seals a new entity; read starts on an existing one, named by the start request; change arrives with a later version.
      */
-    mode?: 'create';
+    mode?: 'create' | 'read';
     /**
      * When the entity is sealed: when the instance completes.
      */
     seal_on?: 'end';
     /**
-     * Entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
+     * mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
      */
     mapping?: {
       [k: string]: string;
     };
+    /**
+     * mode read: variable that receives the entity as {id, type, key, version, data}; pii fields are left out.
+     */
+    result_variable?: string;
   };
 }
 /**
@@ -866,6 +872,40 @@ export interface APLForEachNode {
   max_depth?: number;
   on_error?: OnError;
   on_timeout?: OnTimeout;
+  loop?: Loop;
+  ui?: UiPosition;
+}
+/**
+ * Reads a sealed Business Entity by its key and pins the version read. An entity that cannot be read stops the step with an incident.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "entityAttachNode".
+ */
+export interface APLEntityAttachNode {
+  id: NodeId;
+  type: 'entity-attach';
+  name?: NodeName;
+  /**
+   * What the step is for; also its name when `name` is left out.
+   */
+  description?: string;
+  next?: NodeRef;
+  /**
+   * Key of an Entity Type of the project.
+   */
+  entity_type: string;
+  /**
+   * Expression giving the entity's business key, e.g. ${customer_ref}.
+   */
+  key: string;
+  /**
+   * read pins the entity's current version; change arrives with a later version.
+   */
+  mode?: 'read';
+  /**
+   * Variable that receives the entity as {id, type, key, version, data}; pii fields are left out.
+   */
+  result_variable: string;
   loop?: Loop;
   ui?: UiPosition;
 }

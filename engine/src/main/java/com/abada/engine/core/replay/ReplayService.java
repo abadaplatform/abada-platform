@@ -63,13 +63,16 @@ public class ReplayService {
     private final AplParser parser;
     private final ReplayProperties properties;
     private final ObjectMapper json;
+    private final com.abada.engine.entity.EntityAttachService entities;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
 
     public ReplayService(InsightProposalRepository proposals, ProcessInstanceRepository instances,
             ReplayRunRepository runs, ReplayCaseRepository cases, StartInputService startInputs,
             OriginalPathReader originalPaths, AgentCostService costs, ActivityHistoryService history,
             AplParser parser, ReplayProperties properties, ObjectMapper json,
-            org.springframework.transaction.support.TransactionTemplate transactions) {
+            org.springframework.transaction.support.TransactionTemplate transactions,
+            com.abada.engine.entity.EntityAttachService entities) {
+        this.entities = entities;
         this.transactions = transactions;
         this.proposals = proposals;
         this.instances = instances;
@@ -297,7 +300,9 @@ public class ReplayService {
                 proposal.getProposedSource().getBytes(StandardCharsets.UTF_8)).definition();
         List<Step> original = originalPaths.read(row.getOriginalInstanceId());
         ReplayRunner.Result result = new ReplayRunner().run(definition, inputs.get().variables(), agents,
-                OriginalPathReader.decisionsOf(original));
+                OriginalPathReader.decisionsOf(original),
+                entities.replay(run.getProjectId(), row.getOriginalInstanceId()),
+                startKey(run.getProjectId(), row.getOriginalInstanceId(), definition));
         boolean overridden = definition.getReviews().values().stream()
                 .anyMatch(review -> ReplayDiffService.overridden(original, review.reviewNode(), review.accept()));
         ReplayCaseEntity.State state = switch (result.end()) {
@@ -309,6 +314,11 @@ public class ReplayService {
         return new Outcome(state, result.reason(), result.stoppedAt(), inputs.get().redacted(), overridden, original,
                 result.path(), diffs.compare(original, result.path()), result.lastConfidence(), result.toolsSkipped(),
                 result.costUsd(), result.costUnpriced());
+    }
+
+    private Optional<String> startKey(String projectId, String instanceId, ParsedProcessDefinition definition) {
+        return definition.getEntityBinding() == null ? Optional.empty()
+                : entities.startKey(projectId, instanceId, definition.getEntityBinding().typeKey());
     }
 
     private void record(long caseId, Outcome outcome) {

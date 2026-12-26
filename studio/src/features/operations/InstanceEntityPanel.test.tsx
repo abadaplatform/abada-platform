@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftEntityFieldDTO, InstanceEntityDTO } from '@/api/engine';
-import { buttons, render } from '@/test/render';
+import { buttons, click, render } from '@/test/render';
 import { InstanceEntityPanel } from './InstanceEntityPanel';
 
 const api = vi.hoisted(() => ({ getEntityVersion: vi.fn(), verifyEntity: vi.fn() }));
@@ -14,7 +14,7 @@ const field = (patch: Partial<DraftEntityFieldDTO>): DraftEntityFieldDTO => ({
   state: 'READY', blocking: false, value: 'CD', problem: null, ...patch,
 });
 const entity = (patch: Partial<InstanceEntityDTO>): InstanceEntityDTO => ({
-  state: 'DRAFT', typeKey: 'customer_file', typeVersion: 1, businessKey: 'CF-CD-######', entity: null, fields: [], ...patch,
+  state: 'DRAFT', typeKey: 'customer_file', typeVersion: 1, businessKey: 'CF-CD-######', entity: null, fields: [], attached: [], ...patch,
 });
 const rows = (container: Element) => [...container.querySelectorAll('tbody tr')].map((row) => row.textContent ?? '');
 
@@ -72,10 +72,37 @@ describe('entity of an instance', () => {
 
   it('explains why there is no entity', () => {
     expect(render(<InstanceEntityPanel projectId="p" entity={entity({ state: 'NONE', typeKey: null })} />).textContent)
-      .toContain('This process does not create an entity');
+      .toContain('This process does not create or read an entity');
     expect(render(<InstanceEntityPanel projectId="p" entity={entity({ state: 'NOT_CREATED' })} />).textContent)
       .toContain('No customer_file entity was created');
     expect(render(<InstanceEntityPanel projectId="p" entity={null} error="Engine unreachable" />).textContent)
       .toContain('Engine unreachable');
+  });
+
+  it('shows what the instance read, at the version it read, and that a newer one exists', async () => {
+    api.getEntityVersion.mockResolvedValue({ typeVersion: 1, committedBy: 'nadia', content: { data: { country: 'CD' } } });
+    const read = { entityId: 'e1', typeKey: 'customer_file', businessKey: 'CF-CD-000001', version: 1, headVersion: 2,
+      activityId: 'load_kyc', attachedAt: '2026-12-26T10:00:00Z' };
+    const container = render(<InstanceEntityPanel projectId="p" entity={entity({ state: 'NONE', typeKey: null,
+      attached: [read, { ...read, entityId: 'e2', headVersion: 1, activityId: null }] })} />);
+    expect(container.textContent).not.toContain('does not create or read');
+    const [first, second] = [...container.querySelectorAll('li')].map((item) => item.textContent);
+    expect(first).toContain('Version 1');
+    expect(first).toContain('Read by step load_kyc');
+    expect(first).toContain('now at version 2');
+    expect(second).toContain('Attached when the instance started');
+    expect(second).not.toContain('now at version');
+    click(buttons(container)[0]);
+    await settle();
+    expect(api.getEntityVersion).toHaveBeenCalledWith('p', 'e1', 1);
+    expect(rows(container)[0]).toContain('CD');
+  });
+
+  it('shows the entity it creates next to the ones it read', () => {
+    const container = render(<InstanceEntityPanel projectId="p" entity={entity({ fields: [field({})], attached: [{
+      entityId: 'e1', typeKey: 'customer_file', businessKey: 'CF-CD-000001', version: 1, headVersion: 1,
+      activityId: 'load', attachedAt: '2026-12-26T10:00:00Z' }] })} />);
+    expect(container.textContent).toContain('Draft');
+    expect(container.textContent).toContain('Attached, read only');
   });
 });

@@ -213,6 +213,10 @@ Since 1.2 (V42) a `file` form field takes uploaded files; the full contract is
   `MISSING_CORRELATION_KEY` (a message wait, standalone or in an event race,
   reached without a `correlationKey` variable — it could never be correlated,
   so the engine stops loudly instead of waiting forever).
+- `ENTITY_NOT_ATTACHED` opens when an `entity-attach` step finds no entity with
+  its key, or one that was erased or fails its integrity check. The variables
+  are left as they were; retrying evaluates the key again. At start the same
+  problem refuses the start command, and no instance is created.
 - `WORK_FAILED` opens when task work fails its last attempt (or a user task is
   failed) and no `on_error` catches it. The token stays `WAITING` at the task;
   the failed external task (or user task) is kept for its error details.

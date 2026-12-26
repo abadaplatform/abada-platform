@@ -14,14 +14,17 @@ const SYSTEM_LABELS: [string, string][] = [
 /**
  * One sealed Business Entity: its data, where every field came from, the
  * instance that produced it and an integrity check the engine recomputes.
- * Mount it with the entity id as `key`: it loads its version once.
+ * Mount it with the entity id as `key`: it loads its version once. `version`
+ * shows an earlier version than the current one, such as the one an instance read.
  */
 export const EntityDetail: React.FC<{
   projectId: string;
-  entity: EntitySummaryDTO;
+  entity: Pick<EntitySummaryDTO, 'id' | 'typeKey' | 'businessKey' | 'headVersion'>
+    & Partial<Pick<EntitySummaryDTO, 'createdByInstanceId'>>;
+  version?: number;
   /** Opens the instance that sealed the entity; leave out when already there. */
   onOpenInstance?: (instanceId: string) => void;
-}> = ({ projectId, entity, onOpenInstance }) => {
+}> = ({ projectId, entity, version: shownVersion = entity.headVersion, onOpenInstance }) => {
   const [version, setVersion] = useState<EntityVersionDTO | null>(null);
   const [versionError, setVersionError] = useState<string | null>(null);
   const [verification, setVerification] = useState<EntityVerificationDTO | null>(null);
@@ -29,11 +32,11 @@ export const EntityDetail: React.FC<{
 
   useEffect(() => {
     let live = true;
-    EngineAPI.getEntityVersion(projectId, entity.id, entity.headVersion)
+    EngineAPI.getEntityVersion(projectId, entity.id, shownVersion)
       .then((found) => { if (live) { setVersion(found); setVersionError(null); } })
       .catch((cause) => { if (live) setVersionError(cause instanceof Error ? cause.message : 'The entity could not be loaded'); });
     return () => { live = false; };
-  }, [projectId, entity.id, entity.headVersion]);
+  }, [projectId, entity.id, shownVersion]);
 
   const verify = useCallback(async () => {
     setVerifying(true);
@@ -56,7 +59,7 @@ export const EntityDetail: React.FC<{
             <EntityStateBadge state="SEALED" />
           </div>
           <p className="text-[11px] text-sand">
-            {entity.typeKey}{version ? ` (type v${version.typeVersion})` : ''} · version {entity.headVersion}
+            {entity.typeKey}{version ? ` (type v${version.typeVersion})` : ''} · version {shownVersion}
             {version ? ` · sealed by ${version.committedBy}` : ''}
           </p>
         </div>
