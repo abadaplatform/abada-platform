@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,9 +27,15 @@ import org.springframework.transaction.annotation.Transactional;
  * Abada worker role registers the topics (and optionally the models) it can
  * serve once, engine-wide; fetch-and-lock without a projectId is then
  * authorized against these capabilities instead of per-project bindings.
+ *
+ * <p>Reserved {@code abada:} topics are open only to the accounts the operator
+ * declared ({@link FirstPartyWorkersProperties}). That is checked when a
+ * capability is used as well as when it is registered, so one stored before the
+ * rule existed, or before the operator removed the account, grants nothing.
  */
 @Service
 public class WorkerCapabilityService {
+    private static final Logger LOG = LoggerFactory.getLogger(WorkerCapabilityService.class);
 
     private final WorkerCapabilityRepository capabilities;
     private final PrincipalRepository principals;
@@ -82,6 +90,7 @@ public class WorkerCapabilityService {
             throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.INVALID_REQUEST,
                     "At least one non-blank topic is required");
         }
+        normalizedTopics.forEach(topic -> requireTopicAllowed(identity, topic));
         List<String> normalizedModels = normalizeModels(models);
         for (String model : normalizedModels) {
             if (!allowedModels.contains(model) && !discoveredModels.get().contains(model)) {
@@ -140,6 +149,7 @@ public class WorkerCapabilityService {
                 throw new ApiException(HttpStatus.FORBIDDEN, ApiErrorCode.ACCESS_DENIED,
                         "Worker is not registered for topic " + topic);
             }
+            requireTopicAllowed(access.identity(), topic);
         }
     }
 
@@ -154,7 +164,8 @@ public class WorkerCapabilityService {
     /**
      * Authorizes task-scoped worker mutations (complete/failure/heartbeat):
      * a global capability covering the task topic, or a per-project binding
-     * covering it in the task's project.
+     * covering it in the task's project. A capability on a reserved topic counts
+     * only for a declared account.
      */
     public void requireWorkerForTask(String taskId) {
         ExternalTaskEntity task = externalTasks.findById(taskId).orElseThrow(() -> new ApiException(
@@ -164,8 +175,8 @@ public class WorkerCapabilityService {
             throw new ApiException(HttpStatus.FORBIDDEN, ApiErrorCode.ACCESS_DENIED,
                     "Worker is not registered for this task topic");
         }
-        boolean global = capabilities.findByPrincipalIdAndTopic(principalId, task.getTopicName())
-                .isPresent();
+        boolean global = workerProperties.allowsGlobally(access.identity().username(), task.getTopicName())
+                && capabilities.findByPrincipalIdAndTopic(principalId, task.getTopicName()).isPresent();
         if (!global) {
             projectWorkers.requireCurrentWorkerForTask(taskId);
         }
@@ -181,20 +192,47 @@ public class WorkerCapabilityService {
     public void ensureFirstPartyCapabilities() {
         Instant now = Instant.now();
         for (FirstPartyWorkersProperties.FirstPartyWorker worker : workerProperties.getFirstParty()) {
-            principals.findFirstByUsernameIgnoreCase(worker.username()).ifPresent(principal -> {
-                for (String topic : normalizeTopics(worker.topics())) {
-                    capabilities.findByPrincipalIdAndTopic(principal.getId(), topic)
-                            .orElseGet(() -> {
-                                WorkerCapabilityEntity capability = new WorkerCapabilityEntity();
-                                capability.setPrincipalId(principal.getId());
-                                capability.setTopic(topic);
-                                capability.setModels(String.join(",", normalizeModels(worker.models())));
-                                capability.setCreatedAt(now);
-                                capability.setCreatedBy(principal.getUsername());
-                                return capabilities.save(capability);
-                            });
-                }
-            });
+            for (String username : worker.usernames()) {
+                principals.findFirstByUsernameIgnoreCase(username).ifPresent(principal -> {
+                    for (String topic : normalizeTopics(worker.topics())) {
+                        capabilities.findByPrincipalIdAndTopic(principal.getId(), topic)
+                                .orElseGet(() -> {
+                                    WorkerCapabilityEntity capability = new WorkerCapabilityEntity();
+                                    capability.setPrincipalId(principal.getId());
+                                    capability.setTopic(topic);
+                                    capability.setModels(String.join(",", normalizeModels(worker.models())));
+                                    capability.setCreatedAt(now);
+                                    capability.setCreatedBy(principal.getUsername());
+                                    return capabilities.save(capability);
+                                });
+                    }
+                });
+            }
+        }
+    }
+
+    /**
+     * Logs the accounts that hold a reserved topic without being declared. Their
+     * capability no longer grants anything, but it may have been used to read AI
+     * provider keys, so the operator should know which accounts they are.
+     */
+    @Transactional(readOnly = true)
+    public void warnAboutUndeclaredReservedCapabilities() {
+        for (WorkerCapabilityEntity capability : capabilities.findAll()) {
+            String username = principals.findById(capability.getPrincipalId())
+                    .map(PrincipalEntity::getUsername).orElse(null);
+            if (!workerProperties.allowsGlobally(username, capability.getTopic())) {
+                LOG.warn("reserved_topic_capability_ignored principal={} username={} topic={} registeredAt={}",
+                        capability.getPrincipalId(), username, capability.getTopic(), capability.getCreatedAt());
+            }
+        }
+    }
+
+    private void requireTopicAllowed(Identity identity, String topic) {
+        if (!workerProperties.allowsGlobally(identity.username(), topic)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, ApiErrorCode.ACCESS_DENIED,
+                    "Topic " + topic + " is reserved for the worker accounts declared in the engine configuration"
+                            + " (ABADA_FIRST_PARTY_AGENT_USERNAME); " + identity.username() + " is not one of them");
         }
     }
 

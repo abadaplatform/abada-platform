@@ -17,7 +17,7 @@ An entry becomes certified only when its roadmap evidence is checked. The
 table distinguishes an implemented/configuration-valid profile from a
 release-certified one so documentation never broadens the current guarantee.
 
-`1.2.0` (the Studio experience release) is published as an evaluation release with the
+`1.2.1` (the Studio experience release with a security fix) is published as an evaluation release with the
 executable Compose configuration, preflight, archive and
 PostgreSQL/Testcontainers evidence. It does not claim a completed public-cloud
 production certification. The Kubernetes (Helm) chart is implemented and
