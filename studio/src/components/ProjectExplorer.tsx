@@ -12,7 +12,9 @@ import {
 import { WorkflowFile } from '@/types';
 import { FormEditor } from '@/features/designer/FormEditor';
 import { FormSchema } from '@/features/inbox/formSchema';
-import { emptyFormSchema, formResourceOf } from '@/lib/forms/formResource';
+import { b64of, emptyFormSchema, formResourceOf } from '@/lib/forms/formResource';
+import { EntityTypeEditor } from '@/features/designer/entity/EntityTypeEditor';
+import { entityTypeFileName, newEntityTypeSource } from '@/lib/entity/entityTypeModel';
 import { JsonViewer } from '@/components/json/JsonViewer';
 import { ProjectArchiveControls } from '@/components/ProjectArchiveControls';
 
@@ -114,6 +116,8 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
   const [preview, setPreview] = useState<ProjectResourceContent | null>(null);
   /** Folder a blank form is being designed for; the file is created on first save. */
   const [newFormIn, setNewFormIn] = useState<{ folderId: string; path: string } | null>(null);
+  /** Folder a new Entity Type is being designed for; the file is created when it is saved. */
+  const [newEntityTypeIn, setNewEntityTypeIn] = useState<{ folderId: string; path: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const initializedProject = useRef<string | null>(null);
 
@@ -400,11 +404,20 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
                 </button>
               </>
             ) : (
-              <button title="New file" disabled={busy}
-                onClick={(event) => { event.stopPropagation(); openImport(node); }}
-                className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
-                <Plus className="w-3 h-3" />
-              </button>
+              <>
+                {topRootOf(node.path) === 'resources' && (
+                  <button title="New entity type" aria-label="New entity type" disabled={busy}
+                    onClick={(event) => { event.stopPropagation(); setNewEntityTypeIn({ folderId: node.id, path: node.path }); }}
+                    className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
+                    <Database className="w-3 h-3" />
+                  </button>
+                )}
+                <button title="New file" disabled={busy}
+                  onClick={(event) => { event.stopPropagation(); openImport(node); }}
+                  className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
+                  <Plus className="w-3 h-3" />
+                </button>
+              </>
             )}
             <button title="New subfolder" disabled={busy}
               onClick={(event) => { event.stopPropagation(); setCreatingFolderIn(node.id); setNewFolderValue(''); }}
@@ -618,8 +631,45 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
     );
   };
 
+  const renderNewEntityType = (): React.ReactElement | null => {
+    if (!newEntityTypeIn) return null;
+    const { folderId, path } = newEntityTypeIn;
+    return (
+      <EntityTypeEditor
+        projectId={projectId}
+        initialSource={newEntityTypeSource()}
+        location={`new entity type in ${path}/`}
+        onClose={() => setNewEntityTypeIn(null)}
+        onSave={async (source, key) => {
+          await ProjectAPI.createResource(projectId, entityTypeFileName(key), 'ENTITY_TYPE', 'application/yaml', b64of(source), folderId);
+          setNewEntityTypeIn(null);
+          await refetch();
+          setExpanded((current) => new Set(current).add(folderId));
+        }}
+      />
+    );
+  };
+
   const renderPreview = (): React.ReactElement | null => {
     if (!preview) return null;
+
+    if (preview.kind === 'ENTITY_TYPE' && !readOnly) {
+      return (
+        <EntityTypeEditor
+          key={preview.id}
+          projectId={projectId}
+          resourceId={preview.id}
+          initialSource={base64ToText(preview.contentBase64)}
+          location={preview.name}
+          onClose={() => setPreview(null)}
+          onSave={async (source) => {
+            await ProjectAPI.replaceResource(projectId, preview.id, 'application/yaml', b64of(source), preview.revision);
+            setPreview(null);
+            await refetch();
+          }}
+        />
+      );
+    }
 
     if (preview.kind === 'FORM' && !readOnly) {
       let schema: FormSchema;
@@ -898,7 +948,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
       )}
 
       {/* Dialogs render on the body: the sidebar's stacking context would put them under the canvas. */}
-      {createPortal(<>{renderMovePicker()}{renderNewResourceModal()}{renderPreview()}{renderNewForm()}</>, document.body)}
+      {createPortal(<>{renderMovePicker()}{renderNewResourceModal()}{renderPreview()}{renderNewForm()}{renderNewEntityType()}</>, document.body)}
     </div>
   );
 };

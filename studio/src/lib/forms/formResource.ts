@@ -9,10 +9,11 @@ export function slugify(value: string): string {
   return slug || 'new-form';
 }
 
-/** UTF-8 safe base64 of a JSON string, as the resource API expects. */
-export function b64of(json: string): string {
-  const bytes = new TextEncoder().encode(json);
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+/** UTF-8 safe base64 of a text, as the resource API expects. */
+export function b64of(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 /** The starting point of a form created from scratch in the designer. */

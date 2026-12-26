@@ -18,6 +18,7 @@ import {
 } from './form/formModel';
 import { useFormHistory } from './form/useFormHistory';
 import { FormProperties, Selection } from './form/FormProperties';
+import { Segmented, ToolButton } from './DesignerControls';
 
 export type { FormFieldType, FormField, FormSchema } from '@/features/inbox/formSchema';
 
@@ -451,29 +452,3 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
     document.body,
   );
 };
-
-const ToolButton: React.FC<{ label: string; onClick: () => void; disabled?: boolean; large?: boolean; children: React.ReactNode }> = ({
-  label, onClick, disabled, large, children,
-}) => (
-  <button type="button" title={label} aria-label={label} disabled={disabled}
-    onClick={(event) => { event.stopPropagation(); onClick(); }}
-    className={`flex items-center justify-center rounded text-sand hover:bg-mocha hover:text-linen disabled:opacity-35 ${large ? 'h-7 w-7' : 'h-5 w-5'}`}>
-    {children}
-  </button>
-);
-
-function Segmented<T extends string>({ value, onChange, options }: {
-  value: T; onChange: (value: T) => void; options: { value: T; label: string; icon?: React.ReactNode }[];
-}) {
-  return (
-    <div className="inline-flex gap-0.5 rounded-md border border-hairline bg-mocha-deep p-0.5" role="group">
-      {options.map((option) => (
-        <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}
-          className={`flex h-6 items-center gap-1 rounded px-2 text-[11.5px] font-medium ${value === option.value
-            ? 'bg-mocha-hover text-linen' : 'text-sand hover:text-linen'}`}>
-          {option.icon}{option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
