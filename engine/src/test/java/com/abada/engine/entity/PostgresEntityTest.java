@@ -48,6 +48,7 @@ class PostgresEntityTest {
     void aSealedEntityIsAppendOnlyAndVerifiesAfterARestart() throws Exception {
         String projectId;
         String entityId;
+        String readerId;
         try (ConfigurableApplicationContext context = start()) {
             context.getBean(DatabaseTestHelper.class).cleanup();
             PrincipalEntity alice = new PrincipalEntity();
@@ -75,6 +76,9 @@ class PostgresEntityTest {
                 String taskId = context.getBean(TaskManager.class).getTasksForProcessInstance(instanceId)
                         .getFirst().getId();
                 engine.completeTask(taskId, "alice", List.of("kyc"), Map.of("risk_level", "medium"));
+                engine.deploy(projectId, new ByteArrayInputStream(resource("apl/kyc-complaint.apl.yaml")));
+                readerId = engine.startProcess(projectId, "kyc_complaint", "alice",
+                        Map.of("customer_ref", "KYC-CD-000001")).getId();
             } finally {
                 IdentityContext.clear();
             }
@@ -101,6 +105,12 @@ class PostgresEntityTest {
             assertThat(reader.verify(projectId, entityId).orElseThrow().valid()).isTrue();
             assertThat(reader.version(projectId, entityId, 1, true).orElseThrow().content()
                     .path("data").path("full_name").asText()).isEqualTo("Amina Kabila");
+            // B3: the version an instance read is still there, and still pinned.
+            assertThat(context.getBean(EntityAttachService.class).attached(projectId, readerId)).singleElement()
+                    .satisfies(read -> {
+                        assertThat(read.version()).isEqualTo(1);
+                        assertThat(read.activityId()).isEqualTo("load_customer");
+                    });
         }
     }
 

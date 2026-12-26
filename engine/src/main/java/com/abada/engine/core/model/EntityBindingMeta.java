@@ -4,13 +4,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * A process's {@code metadata.entity} block (ADR-004, task B2): the Business
- * Entity type it works on, how ({@code create} only until B3/B4), when it
- * seals ({@code end}) and the mapping from entity fields to expressions over
- * the instance variables. The mapping is an allow-list: only mapped fields
- * enter the entity, never a copy of the instance variables.
+ * A process's {@code metadata.entity} block (ADR-004): the Business Entity
+ * type it works on and how.
+ *
+ * <p>{@code create} (task B2) seals a new entity at {@code sealOn} from the
+ * mapping of entity fields to expressions over the instance variables. The
+ * mapping is an allow-list: only mapped fields enter the entity, never a copy
+ * of the instance variables.
+ *
+ * <p>{@code read} (task B3) starts on an existing entity, named by the start
+ * request and put in {@code resultVariable}; it has no mapping and seals
+ * nothing. {@code change} arrives with B4.
  */
-public record EntityBindingMeta(String typeKey, Mode mode, SealOn sealOn, Map<String, String> mapping) {
+public record EntityBindingMeta(String typeKey, Mode mode, SealOn sealOn, Map<String, String> mapping,
+        String resultVariable) {
     public enum Mode {
         CREATE, CHANGE, READ;
 

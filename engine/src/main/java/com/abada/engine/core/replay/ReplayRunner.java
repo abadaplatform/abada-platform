@@ -1,5 +1,6 @@
 package com.abada.engine.core.replay;
 
+import com.abada.engine.core.EntityAttacher;
 import com.abada.engine.core.ProcessInstance;
 import com.abada.engine.core.ProcessToken;
 import com.abada.engine.core.agent.AgentInputs;
@@ -8,6 +9,7 @@ import com.abada.engine.core.model.AgentRouteMeta;
 import com.abada.engine.core.model.AgentWorkDescriptor;
 import com.abada.engine.core.model.BoundaryMeta;
 import com.abada.engine.core.model.DecisionTableAudit;
+import com.abada.engine.core.model.EntityBindingMeta;
 import com.abada.engine.core.model.OutcomeMeta;
 import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.core.model.ProcessStatus;
@@ -16,6 +18,7 @@ import com.abada.engine.core.model.TaskMeta;
 import com.abada.engine.expression.ExpressionEvaluationException;
 import com.abada.engine.expression.WorkflowExpressions;
 import com.abada.engine.parser.AplParser;
+import com.abada.engine.persistence.entity.IncidentEntity;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -66,14 +69,41 @@ public final class ReplayRunner {
 
     public Result run(ParsedProcessDefinition definition, Map<String, Object> inputs, AgentPort agents,
             HumanDecisions humans) {
+        return run(definition, inputs, agents, humans, EntityAttacher.NONE, Optional.empty());
+    }
+
+    /**
+     * @param entities hands back the entity versions the original instance read
+     * @param startKey the business key the original started on, for a definition that starts on an entity
+     */
+    public Result run(ParsedProcessDefinition definition, Map<String, Object> inputs, AgentPort agents,
+            HumanDecisions humans, EntityAttacher entities, Optional<String> startKey) {
         ProcessInstance instance = new ProcessInstance(definition);
         instance.putAllVariables(inputs == null ? Map.of() : inputs);
+        instance.setEntityAttacher(entities);
         List<Step> path = new ArrayList<>();
         Set<String> toolsSkipped = new LinkedHashSet<>();
         BigDecimal cost = BigDecimal.ZERO;
         boolean unpriced = false;
         Double confidence = null;
 
+        EntityBindingMeta binding = definition.getEntityBinding();
+        if (binding != null && binding.mode() == EntityBindingMeta.Mode.READ) {
+            String refused = null;
+            if (startKey.isEmpty()) {
+                refused = "the original instance did not start on an entity of type '" + binding.typeKey() + "'";
+            } else {
+                try {
+                    instance.attachEntityAtStart(binding, startKey.get());
+                } catch (EntityAttacher.RefusedException exception) {
+                    refused = exception.getMessage();
+                }
+            }
+            if (refused != null) {
+                return done(End.NEEDS_EXTERNAL, refused, definition.getStartEventId(), path, null, cost, false,
+                        toolsSkipped);
+            }
+        }
         instance.advance();
         drain(instance, path);
         for (int step = 0; step < MAX_STEPS; step++) {
@@ -87,7 +117,9 @@ public final class ReplayRunner {
             var incidents = instance.takeIncidents();
             if (!incidents.isEmpty()) {
                 var incident = incidents.getFirst();
-                return done(End.FAILED, incident.type() + ": " + incident.message(), incident.activityId(), path,
+                End end = incident.type() == IncidentEntity.Type.ENTITY_NOT_ATTACHED
+                        ? End.NEEDS_EXTERNAL : End.FAILED;
+                return done(end, incident.type() + ": " + incident.message(), incident.activityId(), path,
                         confidence, cost, unpriced, toolsSkipped);
             }
             Stop stop = null;
@@ -268,6 +300,7 @@ public final class ReplayRunner {
         for (DecisionTableAudit audit : instance.takeDecisionAudits()) {
             path.add(new Step(audit.activityId(), Kind.DECISION, String.valueOf(audit.matchedRuleIndexes())));
         }
+        instance.takeEntityReads();
         instance.takeParked();
         instance.takeLoopExhaustions();
         instance.takeFlowsTaken();

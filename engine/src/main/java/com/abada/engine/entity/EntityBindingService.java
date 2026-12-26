@@ -2,6 +2,7 @@ package com.abada.engine.entity;
 
 import com.abada.engine.bpmn.compatibility.BpmnValidationIssue;
 import com.abada.engine.bpmn.compatibility.ValidationSeverity;
+import com.abada.engine.core.model.EntityAttachMeta;
 import com.abada.engine.core.model.EntityBindingMeta;
 import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.parser.AplParser;
@@ -69,18 +70,36 @@ public class EntityBindingService {
         this.jdbc = jdbc;
     }
 
-    /** Checks the binding and pins the type version; nothing happens for a process without one. */
+    /**
+     * Checks the binding and the {@code entity-attach} nodes, and pins the type
+     * version a {@code create} binding seals against. Reading pins nothing here:
+     * every entity version names its own type version. Nothing happens for a
+     * process that uses no entity.
+     */
     public Resolution resolve(String projectId, ParsedProcessDefinition definition, byte[] source, String deployedBy) {
         EntityBindingMeta meta = definition.getEntityBinding();
-        if (meta == null) return new Resolution(null, List.of(), List.of());
+        if (meta == null && definition.getEntityAttaches().isEmpty()) {
+            return new Resolution(null, List.of(), List.of());
+        }
+        Map<String, EntityTypeService.Loaded> available = types.types(projectId);
         List<BpmnValidationIssue> errors = new ArrayList<>();
         List<BpmnValidationIssue> warnings = new ArrayList<>();
-        EntityTypeService.Loaded loaded = types.types(projectId).get(meta.typeKey());
+        Map<String, String> pointers = nodePointers(source);
+        for (EntityAttachMeta attach : definition.getEntityAttaches().values()) {
+            if (!available.containsKey(attach.typeKey())) {
+                errors.add(new BpmnValidationIssue(BINDING_CODE, ValidationSeverity.ERROR,
+                        missingType(attach.typeKey()), null, attach.id(), AplParser.LANGUAGE_VERSION, null, null,
+                        pointers.getOrDefault(attach.id(), "/flow/nodes") + "/entity_type"));
+            }
+        }
+        if (meta == null) return new Resolution(null, errors, warnings);
+        EntityTypeService.Loaded loaded = available.get(meta.typeKey());
         if (loaded == null) {
-            errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/type", "Entity Type '"
-                    + meta.typeKey() + "' does not exist in this project; add it under resources/ first"));
+            errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/type",
+                    missingType(meta.typeKey())));
             return new Resolution(null, errors, warnings);
         }
+        if (meta.mode() == EntityBindingMeta.Mode.READ) return new Resolution(null, errors, warnings);
         EntityTypeDocument type = loaded.document();
         Map<String, String> declared = declaredVariableTypes(source);
         for (Map.Entry<String, String> mapped : meta.mapping().entrySet()) {
@@ -206,6 +225,23 @@ public class EntityBindingService {
             case OBJECT, FILE -> "object".equals(variableType);
             case LIST -> "list".equals(variableType);
         };
+    }
+
+    private static String missingType(String typeKey) {
+        return "Entity Type '" + typeKey + "' does not exist in this project; add it under resources/ first";
+    }
+
+    private static Map<String, String> nodePointers(byte[] source) {
+        Map<String, String> pointers = new LinkedHashMap<>();
+        try {
+            JsonNode nodes = YAML.readTree(source).path("flow").path("nodes");
+            for (int index = 0; index < nodes.size(); index++) {
+                pointers.putIfAbsent(nodes.get(index).path("id").asText(), "/flow/nodes/" + index);
+            }
+        } catch (IOException ignored) {
+            // The parser has already accepted the source.
+        }
+        return pointers;
     }
 
     private static Map<String, String> declaredVariableTypes(byte[] source) {

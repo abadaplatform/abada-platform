@@ -37,6 +37,13 @@ public class ProcessInstance {
     /** The sequence flows tokens took in this command, in the order they were taken. */
     private final List<FlowTaken> flowsTaken = new ArrayList<>();
 
+    /** The Business Entity versions read in this command; the engine records their lineage. */
+    private final List<EntityRead> entityReads = new ArrayList<>();
+    private EntityAttacher entityAttacher = EntityAttacher.NONE;
+
+    /** An entity version read at {@code activityId}, or at start when it is null. */
+    public record EntityRead(String activityId, EntityAttacher.Attached attached) {}
+
     /** A token stopped in the INCIDENT state during advance(); the engine opens the incident. */
     public record RuntimeIncident(String tokenId, String activityId,
             com.abada.engine.persistence.entity.IncidentEntity.Type type, String message) {}
@@ -502,6 +509,19 @@ public class ProcessInstance {
                         List.copyOf(result.outputs().keySet()), result.inputs()));
                 via = Via.of(firstFlow(pointer));
                 current = via == null ? null : via.flow().getTargetRef();
+            } else if (definition.getEntityAttach(pointer) != null) {
+                String refused = attachEntity(definition.getEntityAttach(pointer));
+                if (refused != null) {
+                    // The key may be wrong or the entity not sealed yet: an operator can
+                    // correct the variable and retry, so the step stops instead of failing.
+                    token.moveTo(pointer, ProcessToken.State.INCIDENT);
+                    incidents.add(new RuntimeIncident(token.id(), pointer,
+                            com.abada.engine.persistence.entity.IncidentEntity.Type.ENTITY_NOT_ATTACHED,
+                            "entity-attach '" + pointer + "' could not attach its entity: " + refused));
+                    return;
+                }
+                via = Via.of(firstFlow(pointer));
+                current = via == null ? null : via.flow().getTargetRef();
             } else if (definition.isExclusiveGateway(pointer)) {
                 GatewaySelector selector = new GatewaySelector();
                 GatewayMeta gw = definition.getGateways().get(pointer);
@@ -878,6 +898,48 @@ public class ProcessInstance {
     public List<DecisionTableAudit> takeDecisionAudits() {
         List<DecisionTableAudit> snapshot = List.copyOf(decisionAudits);
         decisionAudits.clear();
+        return snapshot;
+    }
+
+    /** How this instance reaches Business Entities; none by default. */
+    public void setEntityAttacher(EntityAttacher attacher) {
+        this.entityAttacher = attacher;
+    }
+
+    /** Attaches the entity the instance starts on, before it advances. Throws when it cannot be attached. */
+    public void attachEntityAtStart(EntityBindingMeta binding, String businessKey) {
+        attachEntity(null, binding.typeKey(), businessKey, binding.resultVariable());
+    }
+
+    /** @return why the node's entity could not be attached, or null once it is */
+    private String attachEntity(EntityAttachMeta node) {
+        Object key;
+        try {
+            key = com.abada.engine.expression.WorkflowExpressions.compile(node.keyExpression()).evaluate(variables);
+        } catch (com.abada.engine.expression.ExpressionEvaluationException exception) {
+            return "its key could not be evaluated: " + exception.getReason();
+        }
+        String businessKey = key instanceof String || key instanceof Number
+                ? com.abada.engine.entity.EntitySealService.keyText(key) : "";
+        if (businessKey.isBlank()) return "its key expression gives no text";
+        try {
+            attachEntity(node.id(), node.typeKey(), businessKey, node.resultVariable());
+            return null;
+        } catch (EntityAttacher.RefusedException refused) {
+            return refused.getMessage();
+        }
+    }
+
+    private void attachEntity(String activityId, String typeKey, String businessKey, String resultVariable) {
+        EntityAttacher.Attached attached = entityAttacher.attach(typeKey, businessKey);
+        variables.put(resultVariable, attached.value());
+        entityReads.add(new EntityRead(activityId, attached));
+    }
+
+    /** Returns and clears the entity versions read by this command. */
+    public List<EntityRead> takeEntityReads() {
+        List<EntityRead> snapshot = List.copyOf(entityReads);
+        entityReads.clear();
         return snapshot;
     }
 

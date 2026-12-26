@@ -107,6 +107,9 @@ final class AplVariables {
         if (!declarations.isArray()) return warnings;
         Set<String> declared = declaredNames(root);
         declared.add(CORRELATION_KEY);
+        if (definition.getEntityBinding() != null && definition.getEntityBinding().resultVariable() != null) {
+            declared.add(definition.getEntityBinding().resultVariable());
+        }
 
         Map<String, List<String>> predecessors = new HashMap<>();
         for (SequenceFlow flow : definition.getSequenceFlows()) {
@@ -142,6 +145,9 @@ final class AplVariables {
                     check(task.id(), identifiers(expression), "file '" + name + "'", declared, nodes,
                             predecessors, pointerById, reported, warnings));
         }
+        definition.getEntityAttaches().values().forEach(attach -> check(attach.id(),
+                identifiers(attach.keyExpression()), "key", declared, nodes, predecessors, pointerById, reported,
+                warnings));
         definition.getAllAgentRoutes().forEach((nodeId, routes) -> {
             // A route's when reads the agent's own result besides what earlier steps wrote.
             String result = nodes.containsKey(nodeId)
@@ -209,6 +215,7 @@ final class AplVariables {
                 rule.path("then").fieldNames().forEachRemaining(written::add);
                 rule.path("otherwise").path("then").fieldNames().forEachRemaining(written::add);
             });
+            case "entity-attach" -> written.add(node.path("result_variable").asText());
             default -> { }
         }
         return written;

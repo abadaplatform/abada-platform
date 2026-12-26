@@ -31,7 +31,7 @@ public class InstanceEntityService {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public enum State {
-        /** The process version declares no {@code metadata.entity}. */
+        /** The process version creates no entity; it may still have read some. */
         NONE,
         /** The instance has not ended: nothing is signed yet. */
         DRAFT,
@@ -65,23 +65,25 @@ public class InstanceEntityService {
      *     {@code #}, one per digit, because its number is only taken by the seal
      * @param entity the sealed entity, null in every other state
      * @param fields the draft's fields, empty once sealed (read the version instead)
+     * @param attached the entity versions the instance read, oldest first, in every state
      */
     public record InstanceEntity(State state, String typeKey, Integer typeVersion, String businessKey,
-            EntityReader.EntitySummary entity, List<DraftField> fields) {
-        static final InstanceEntity NONE = new InstanceEntity(State.NONE, null, null, null, null, List.of());
-    }
+            EntityReader.EntitySummary entity, List<DraftField> fields,
+            List<EntityAttachService.AttachedEntity> attached) {}
 
     private final EntityBindingService bindings;
     private final EntitySealService seals;
     private final EntityReader entities;
     private final PersistenceService persistence;
+    private final EntityAttachService attachments;
 
     public InstanceEntityService(EntityBindingService bindings, EntitySealService seals, EntityReader entities,
-            PersistenceService persistence) {
+            PersistenceService persistence, EntityAttachService attachments) {
         this.bindings = bindings;
         this.seals = seals;
         this.entities = entities;
         this.persistence = persistence;
+        this.attachments = attachments;
     }
 
     public InstanceEntity read(ProcessInstance instance, boolean revealPii) {
@@ -89,19 +91,20 @@ public class InstanceEntityService {
                 persistence.findProcessDefinitionByDeploymentId(instance.getProcessDefinitionDeploymentId());
         EntityBindingService.Binding binding = deployment == null ? null
                 : bindings.fromJson(deployment.getEntityBinding());
-        if (binding == null) return InstanceEntity.NONE;
         String projectId = instance.getProjectId();
+        var attached = attachments.attached(projectId, instance.getId());
+        if (binding == null) return new InstanceEntity(State.NONE, null, null, null, null, List.of(), attached);
 
         if (instance.isCompleted()) {
             var sealed = entities.createdBy(projectId, instance.getId());
             if (sealed.isPresent()) {
                 return new InstanceEntity(State.SEALED, binding.typeKey(), binding.typeVersion(),
-                        sealed.get().businessKey(), sealed.get(), List.of());
+                        sealed.get().businessKey(), sealed.get(), List.of(), attached);
             }
         }
         if (ended(instance.getStatus())) {
             return new InstanceEntity(State.NOT_CREATED, binding.typeKey(), binding.typeVersion(), null, null,
-                    List.of());
+                    List.of(), attached);
         }
 
         EntityBindingService.PinnedType type = bindings.pinned(projectId, binding.typeKey(), binding.typeVersion());
@@ -119,7 +122,7 @@ public class InstanceEntityService {
             }
         }
         return new InstanceEntity(State.DRAFT, binding.typeKey(), binding.typeVersion(),
-                keyPreview(type.document().businessKey(), values, instance), null, fields);
+                keyPreview(type.document().businessKey(), values, instance), null, fields, attached);
     }
 
     private static DraftField draft(JsonNode declared, EntityTypeDocument type, String expression,

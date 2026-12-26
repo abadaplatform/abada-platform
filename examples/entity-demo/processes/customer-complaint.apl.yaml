@@ -1,0 +1,58 @@
+version: abada.io/v1
+
+metadata:
+  key: customer_complaint_demo
+  name: Customer complaint demo
+  description: Handles a complaint with the signed customer file at hand; reads the file, never changes it
+  variables:
+    - { name: customer_ref, type: string }
+    - { name: complaint, type: string }
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: New complaint
+      next: receive
+
+    - id: receive
+      type: human-input
+      name: Receive the complaint
+      description: Enter the key of the customer file and what the customer says
+      assignees: [abada-task-user]
+      formKey: complaint
+      next: load_file
+
+    - id: load_file
+      type: entity-attach
+      name: Load the customer file
+      entity_type: customer_file
+      key: ${customer_ref}
+      mode: read
+      result_variable: customer
+      next: route
+
+    - id: route
+      type: condition
+      name: High risk?
+      rules:
+        - if: ${customer.data.risk_level == "high"}
+          then: escalate
+        - else: answer
+
+    - id: answer
+      type: human-input
+      name: Answer the customer
+      assignees: [abada-task-user]
+      next: done
+
+    - id: escalate
+      type: human-input
+      name: Escalate the complaint
+      assignees: [abada-task-user]
+      next: done
+
+    - id: done
+      type: end
+      name: Complaint closed
