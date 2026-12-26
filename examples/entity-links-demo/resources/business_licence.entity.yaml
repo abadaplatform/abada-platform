@@ -1,0 +1,11 @@
+version: abada.io/v1
+kind: EntityType
+metadata:
+  key: business_licence
+  name: Business licence
+business_key:
+  template: "LIC-${seq:6}"
+fields:
+  # One link. The company holds links of its own: licence, company, owners.
+  - { name: company,  type: entity, entity_type: company, required: true }
+  - { name: activity, type: string, required: true }

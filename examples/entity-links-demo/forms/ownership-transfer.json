@@ -1,0 +1,10 @@
+{
+  "title": "Change of owner",
+  "entityType": "person",
+  "fields": [
+    { "id": "leaving_owner", "type": "string", "label": "Key of the owner who leaves, such as PER-000001", "required": true },
+    { "id": "full_name", "type": "string", "label": "Full name of the new owner", "required": true, "minLength": 2, "entityField": "full_name" },
+    { "id": "nationality", "type": "string", "label": "Nationality (two letters, such as CD)", "required": true, "entityField": "nationality" },
+    { "id": "reason", "type": "textarea", "label": "Why does the owner change?", "required": true, "maxLength": 500 }
+  ]
+}
