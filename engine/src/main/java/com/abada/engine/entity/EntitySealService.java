@@ -228,7 +228,7 @@ public class EntitySealService {
     }
 
     /** A start input as it appears in a business key. */
-    static String keyText(Object input) {
+    public static String keyText(Object input) {
         return input instanceof Number number ? CanonicalJson.es6(number.doubleValue()) : input.toString();
     }
 

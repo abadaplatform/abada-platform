@@ -76,12 +76,15 @@ const setPath = (obj: Record<string, any>, path: string[], value: unknown) => {
 export function deriveDefaultPayload(workflow: WorkflowFile): Record<string, any> {
   const payload: Record<string, any> = {};
   const declared = new Map((workflow.variables ?? []).map((variable) => [variable.name, variable]));
+  const startEntity = workflow.metadataExtras?.entity as { result_variable?: string } | undefined;
+  const fromEntities = new Set([startEntity?.result_variable,
+    ...workflow.nodes.map((node) => node.entityAttachConfig?.resultVariable)]);
   workflow.nodes.forEach((node) => {
     if (node.type !== 'dmn' || !node.dmnConfig) return;
     node.dmnConfig.inputs.forEach((input) => {
       if (!input.expr) return;
       const path = exprPath(input.expr);
-      if (!path) return;
+      if (!path || fromEntities.has(path[0])) return;
       const variable = declared.get(path[0]);
       if (variable && !variable.required) return;
       const declaredType = path.length === 1 ? variable?.type : undefined;
@@ -91,6 +94,12 @@ export function deriveDefaultPayload(workflow: WorkflowFile): Record<string, any
     });
   });
   return payload;
+}
+
+/** The Entity Type a process starts on (`metadata.entity` in read mode), or null. */
+export function startEntityType(workflow: Pick<WorkflowFile, 'metadataExtras'>): string | null {
+  const entity = workflow.metadataExtras?.entity as { type?: unknown; mode?: unknown } | undefined;
+  return entity?.mode === 'read' && typeof entity.type === 'string' ? entity.type : null;
 }
 
 /**
@@ -137,7 +146,7 @@ export function deriveLiveExecutionOverlay(
   );
   const completedEvents = new Set([
     'PROCESS_STARTED', 'EXTERNAL_TASK_COMPLETED', 'DECISION_TABLE_APPLIED',
-    'TASK_COMPLETED', 'TIMER_JOB_COMPLETED', 'EVENT_CORRELATED',
+    'TASK_COMPLETED', 'TIMER_JOB_COMPLETED', 'EVENT_CORRELATED', 'ENTITY_ATTACHED',
   ]);
   const failedEvents = new Set(['EXTERNAL_TASK_FAILED', 'TASK_FAILED']);
   for (const event of history) {

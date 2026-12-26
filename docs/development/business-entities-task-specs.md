@@ -152,6 +152,27 @@ per-field provenance names the mapping expression and the instance, not yet
 the node and actor that wrote each variable (the engine does not track
 variable writers today).
 
+## B3 — Attach (done)
+
+Read mode, two ways: `metadata.entity` with `mode: read` and `entityKey` on the
+start request, or the `entity-attach` node mid-run. The version read is pinned
+in `entity_links` (`READ_BY`) with an `ENTITY_ATTACHED` history entry; Insight
+replay (E15) reads the versions the original instance read. No migration was
+needed. Studio: the *Attach entity* node, the entity picker at start, and the
+attached entities with their version in the instance's **Entity** tab. Exit
+demo: `examples/entity-demo`, process `customer_complaint_demo`. Reference:
+[`business-entities.md`](../reference/business-entities.md#attaching-an-entity).
+
+Choices the sketch left open:
+
+- The entity on start is the query parameter `entityKey`, since the request body
+  is the plain variable map.
+- `pii` fields stay out of the variable: variables are stored in clear, so
+  copying them there would defeat the crypto-shredding of B5.
+- A step that cannot read its entity opens the incident `ENTITY_NOT_ATTACHED`
+  instead of failing the command that reached it; at start, the start is refused.
+- A called process cannot start on an entity; it takes the key as an input.
+
 ## B1 — Graphical Entity Type editor (done)
 
 Requested on 2026-12-06, built on 2026-12-26 in

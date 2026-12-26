@@ -51,10 +51,9 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "type",
-            "mapping"
+            "type"
           ],
-          "description": "Business Entity this process creates (ADR-004). The entity is sealed as version 1 when the instance completes; only mapped fields enter it.",
+          "description": "Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes and needs mapping; mode read starts on an existing entity and needs result_variable.",
           "properties": {
             "type": {
               "type": "string",
@@ -64,9 +63,10 @@
             "mode": {
               "type": "string",
               "enum": [
-                "create"
+                "create",
+                "read"
               ],
-              "description": "create seals a new entity; read and change arrive with later versions."
+              "description": "create seals a new entity; read starts on an existing one, named by the start request; change arrives with a later version."
             },
             "seal_on": {
               "type": "string",
@@ -85,7 +85,11 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "Entity field name to an expression over the instance variables, e.g. ${applicant.name}."
+              "description": "mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}."
+            },
+            "result_variable": {
+              "$ref": "#/$defs/variableName",
+              "description": "mode read: variable that receives the entity as {id, type, key, version, data}; pii fields are left out."
             }
           }
         }
@@ -1004,6 +1008,64 @@
       "additionalProperties": false,
       "description": "In-transaction script; deployable only when the operator enables scripts."
     },
+    "entityAttachNode": {
+      "title": "APLEntityAttachNode",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "entity-attach"
+        },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step is for; also its name when `name` is left out."
+        },
+        "next": {
+          "$ref": "#/$defs/nodeRef"
+        },
+        "entity_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$",
+          "description": "Key of an Entity Type of the project."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Expression giving the entity's business key, e.g. ${customer_ref}."
+        },
+        "mode": {
+          "enum": [
+            "read"
+          ],
+          "default": "read",
+          "description": "read pins the entity's current version; change arrives with a later version."
+        },
+        "result_variable": {
+          "$ref": "#/$defs/variableName",
+          "description": "Variable that receives the entity as {id, type, key, version, data}; pii fields are left out."
+        },
+        "loop": {
+          "$ref": "#/$defs/loop"
+        },
+        "ui": {
+          "$ref": "#/$defs/uiPosition"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "entity_type",
+        "key",
+        "result_variable"
+      ],
+      "additionalProperties": false,
+      "description": "Reads a sealed Business Entity by its key and pins the version read. An entity that cannot be read stops the step with an incident."
+    },
     "approvalGateNode": {
       "title": "APLApprovalGateNode",
       "type": "object",
@@ -1574,6 +1636,9 @@
         },
         {
           "$ref": "#/$defs/forEachNode"
+        },
+        {
+          "$ref": "#/$defs/entityAttachNode"
         }
       ]
     },
@@ -1595,7 +1660,8 @@
         "timer",
         "signal",
         "call-process",
-        "for-each"
+        "for-each",
+        "entity-attach"
       ]
     },
     "routes": {

@@ -1,0 +1,7 @@
+{
+  "title": "Receive the complaint",
+  "fields": [
+    { "id": "customer_ref", "type": "string", "label": "Customer file key (for example CF-CD-000001)", "required": true },
+    { "id": "complaint", "type": "string", "label": "What the customer says", "required": true }
+  ]
+}

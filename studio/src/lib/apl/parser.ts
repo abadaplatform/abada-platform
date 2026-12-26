@@ -287,6 +287,15 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
           format: aplNode.format || 'javascript',
         };
         break;
+      case 'entity-attach':
+        wNode.type = 'entity-attach';
+        wNode.entityAttachConfig = {
+          entityType: aplNode.entity_type,
+          key: aplNode.key,
+          mode: aplNode.mode,
+          resultVariable: aplNode.result_variable,
+        };
+        break;
       case 'approval-gate':
     case 'human-input':
         wNode.type = 'human';
@@ -702,6 +711,16 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
         type: 'script',
         script: node.scriptConfig?.script || '',
         format: node.scriptConfig?.format || 'javascript',
+        next: getNextNode(node.id, node.type),
+      } as APLNode);
+    } else if (node.type === 'entity-attach') {
+      aplNodes.push({
+        ...baseNode,
+        type: 'entity-attach',
+        entity_type: node.entityAttachConfig?.entityType ?? '',
+        key: node.entityAttachConfig?.key ?? '',
+        mode: node.entityAttachConfig?.mode,
+        result_variable: node.entityAttachConfig?.resultVariable ?? '',
         next: getNextNode(node.id, node.type),
       } as APLNode);
     } else if (node.type === 'dmn') {

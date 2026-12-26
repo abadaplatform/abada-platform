@@ -1,0 +1,38 @@
+version: abada.io/v1
+metadata:
+  key: kyc_complaint
+  name: Customer complaint
+  variables:
+    - { name: customer_ref, type: string, required: true }
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: load_customer
+    - id: load_customer
+      type: entity-attach
+      name: Load the customer file
+      entity_type: customer_kyc
+      key: ${customer_ref}
+      mode: read
+      result_variable: customer
+      next: route
+    - id: route
+      type: condition
+      rules:
+        - if: ${customer.data.risk_level == "high"}
+          then: escalate
+        - else: handle
+    - id: handle
+      type: human-input
+      description: Handle the complaint
+      assignees: [kyc]
+      next: done
+    - id: escalate
+      type: human-input
+      description: Escalate the complaint
+      assignees: [kyc]
+      next: done
+    - id: done
+      type: end

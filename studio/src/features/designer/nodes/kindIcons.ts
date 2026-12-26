@@ -1,4 +1,4 @@
-import { Bot, Clock, Code2, Mail, Radio, Repeat, Table, UserCheck, Workflow, Zap, type LucideIcon } from 'lucide-react';
+import { Bot, Clock, Code2, Database, Mail, Radio, Repeat, Table, UserCheck, Workflow, Zap, type LucideIcon } from 'lucide-react';
 import type { NodeKind } from './nodeCatalog';
 
 const ICON: Partial<Record<NodeKind, LucideIcon>> = {
@@ -9,6 +9,7 @@ const ICON: Partial<Record<NodeKind, LucideIcon>> = {
   'human-input': UserCheck,
   'engine-task': Zap,
   script: Code2,
+  'entity-attach': Database,
   'decision-table': Table,
   'call-process': Workflow,
   'for-each': Repeat,
