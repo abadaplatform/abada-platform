@@ -56,7 +56,7 @@ services:
       start_period: 10s
 
   abada-engine:
-    image: ${ABADA_ENGINE_IMAGE:-ghcr.io/abadaplatform/abada-engine:1.2.0}
+    image: ${ABADA_ENGINE_IMAGE:-ghcr.io/abadaplatform/abada-engine:1.2.1}
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "5601"
@@ -113,6 +113,9 @@ services:
       # Two-way projects: when Studio's changes are committed (after the last edit, and at most after the first).
       ABADA_GIT_COMMIT_QUIET: ${ABADA_GIT_COMMIT_QUIET:-30s}
       ABADA_GIT_COMMIT_MAX_WAIT: ${ABADA_GIT_COMMIT_MAX_WAIT:-5m}
+      # Accounts allowed to serve the reserved abada: topics and read the AI provider keys
+      # (comma-separated). Follows the agent worker's client unless set.
+      ABADA_FIRST_PARTY_AGENT_USERNAME: ${ABADA_FIRST_PARTY_AGENT_USERNAME:-service-account-${ABADA_AGENT_OIDC_CLIENT_ID:-abada-agent-worker}}
       ABADA_SCRIPTS_ENABLED: ${ABADA_SCRIPTS_ENABLED:-false}
       ABADA_DELEGATES_ALLOWED_CLASSES: ${ABADA_DELEGATES_ALLOWED_CLASSES:-}
       ABADA_KEYCLOAK_URL: ${ABADA_KEYCLOAK_URL:-http://keycloak.localhost}
@@ -152,7 +155,7 @@ services:
       start_period: 30s
 
   abada-studio:
-    image: ${ABADA_STUDIO_IMAGE:-ghcr.io/abadaplatform/abada-studio:1.2.0}
+    image: ${ABADA_STUDIO_IMAGE:-ghcr.io/abadaplatform/abada-studio:1.2.1}
     environment:
       ABADA_API_URL: ${ABADA_API_URL:-http://api.localhost/api}
       ABADA_OIDC_URL: ${ABADA_OIDC_URL:-http://keycloak.localhost}
@@ -223,7 +226,7 @@ services:
         condition: service_healthy
 
   abada-docs:
-    image: ${ABADA_DOCS_IMAGE:-ghcr.io/abadaplatform/abada-docs:1.2.0}
+    image: ${ABADA_DOCS_IMAGE:-ghcr.io/abadaplatform/abada-docs:1.2.1}
     networks:
       - edge
     restart: unless-stopped

@@ -31,6 +31,7 @@ public class FirstPartyWorkerCapabilitySweep implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         try {
             capabilities.ensureFirstPartyCapabilities();
+            capabilities.warnAboutUndeclaredReservedCapabilities();
         } catch (DataIntegrityViolationException exception) {
             LOG.warn("first_party_capability_conflict message={}", exception.getMessage());
         }

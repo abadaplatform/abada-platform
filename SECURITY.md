@@ -2,13 +2,12 @@
 
 ## Supported versions
 
-Abada is in its release-candidate line. Security fixes are made on the latest release
-candidate; please upgrade to it before reporting.
+Security fixes are made on the latest release; please upgrade to it before reporting.
 
 | Version | Supported |
 | --- | --- |
-| Latest `1.1.0-rc.x` | Yes |
-| Older release candidates | No — upgrade to the latest |
+| Latest `1.2.x` | Yes |
+| Older releases | No — upgrade to the latest |
 
 ## Reporting a vulnerability
 
