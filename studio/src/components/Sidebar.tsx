@@ -4,6 +4,7 @@ import { FolderTree, ChevronDown, Layers, Activity, RotateCcw, ExternalLink, Boo
 import { WorkflowFile } from '@/types';
 import { EngineAPI, ProcessDefinitionDTO, ProcessInstanceDTO, EngineInfoResponse } from '@/api/engine';
 import { ProjectExplorer } from '@/components/ProjectExplorer';
+import { CountBadge } from '@/components/CountBadge';
 import { NodePalette } from '@/components/NodePalette';
 import type { NodeKind } from '@/features/designer/nodes/nodeCatalog';
 
@@ -23,6 +24,10 @@ interface SidebarProps {
   /** Opens the instance's page in Operations. */
   onOpenInstanceDetail?: (instance: ProcessInstanceDTO) => void;
   instancesRefreshKey?: number;
+  /** Instances in progress in the project, shown on the Instances tab. */
+  runningInstances?: number;
+  /** Goes up when the project may have changed: the open instance list reloads. */
+  liveTick?: number;
   treeRefreshKey?: number;
   /** A Git-managed project: no palette, and the files cannot be changed. */
   readOnly?: boolean;
@@ -43,6 +48,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectInstance,
   onOpenInstanceDetail,
   instancesRefreshKey = 0,
+  runningInstances = 0,
+  liveTick = 0,
   treeRefreshKey = 0,
   readOnly = false,
 }) => {
@@ -78,6 +85,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .catch(() => setDefinitions([]));
   }, [activeTab, instancesRefreshKey, projectId]);
 
+  // Live changes reload the list in place, without the spinner.
+  React.useEffect(() => {
+    if (activeTab !== 'instances' || !projectId || liveTick === 0) return undefined;
+    let cancelled = false;
+    EngineAPI.getInstances(projectId)
+      .then(page => { if (!cancelled) setInstances(page.items); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [activeTab, liveTick, projectId]);
+
   React.useEffect(() => {
     EngineAPI.getInfo()
       .then(info => {
@@ -97,7 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex items-center border-b border-hairline bg-charcoal/60 p-1">
         <button
           onClick={() => onTabChange('files')}
-          className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-auto px-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1 ${
             activeTab === 'files'
               ? 'bg-mocha text-linen shadow-warm-md border border-hairline'
               : 'text-sand hover:text-linen'
@@ -108,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
         {!readOnly && <button
           onClick={() => onTabChange('palette')}
-          className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-auto px-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1 ${
             activeTab === 'palette'
               ? 'bg-mocha text-linen shadow-warm-md border border-hairline'
               : 'text-sand hover:text-linen'
@@ -119,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>}
         <button
           onClick={() => onTabChange('instances')}
-          className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+          className={`flex-auto px-1 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center justify-center gap-1 ${
             activeTab === 'instances'
               ? 'bg-mocha text-linen shadow-warm-md border border-hairline'
               : 'text-sand hover:text-linen'
@@ -127,6 +144,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Activity className="w-3.5 h-3.5 text-mineral-teal" />
           <span>Instances</span>
+          <CountBadge count={runningInstances} tone="running"
+            label={`${runningInstances} instance${runningInstances === 1 ? '' : 's'} in progress`} />
         </button>
       </div>
 

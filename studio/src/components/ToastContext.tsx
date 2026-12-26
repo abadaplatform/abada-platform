@@ -7,11 +7,18 @@ import { toast as toastVariants, useMotionVariants } from '@/lib/motion';
 
 export type ToastType = 'info' | 'success' | 'warning' | 'error';
 
+/** One thing to do about what the toast reports; choosing it closes the toast. */
+export interface ToastAction {
+  label: string;
+  onSelect: () => void;
+}
+
 export interface ToastMessage {
   id: string;
   type: ToastType;
   title: string;
   message?: string;
+  action?: ToastAction;
 }
 
 /** The cue a toast plays for what it reports. Routine toasts stay subtle. */
@@ -25,6 +32,8 @@ const TOAST_CUES: Record<ToastType, SoundName> = {
 export interface ToastOptions {
   /** How much the reported outcome matters; `strong` for deploys and publishes. */
   emphasis?: Emphasis;
+  /** A toast with an action stays longer, so there is time to reach it. */
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
@@ -41,10 +50,10 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const showToast = useCallback((type: ToastType, title: string, message?: string, options?: ToastOptions) => {
     playCue(TOAST_CUES[type], { emphasis: options?.emphasis ?? 'subtle' });
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev, { id, type, title, message }]);
+    setToasts((prev) => [...prev, { id, type, title, message, action: options?.action }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
+    }, options?.action ? 10_000 : 4000);
   }, []);
 
   const removeToast = useCallback((id: string) => {
@@ -82,6 +91,12 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             <div className="flex-1 min-w-0">
               <h4 className="text-xs font-semibold">{toast.title}</h4>
               {toast.message && <p className="text-[11px] text-sand mt-0.5 leading-snug">{toast.message}</p>}
+              {toast.action && (
+                <button type="button" onClick={() => { toast.action?.onSelect(); removeToast(toast.id); }}
+                  className="mt-1.5 text-[11px] font-semibold text-saffron hover:underline">
+                  {toast.action.label}
+                </button>
+              )}
             </div>
             <button
               type="button"

@@ -981,12 +981,13 @@ export class EngineAPI {
   }
 
   /**
-   * One page of the project tasks the caller may see, with the engine's total
+   * One page of the project tasks the caller may see, oldest first, with the engine's total
    * (the engine never lists tasks outside the caller's users and groups).
    */
-  static async getTaskPage(projectId: string, status: string, size = 100): Promise<{ items: EngineUserTaskDTO[]; total: number }> {
+  static async getTaskPage(projectId: string, status?: string, size = 100, page = 0): Promise<{ items: EngineUserTaskDTO[]; total: number }> {
+    const filter = status ? `status=${encodeURIComponent(status)}&` : '';
     const res = await authenticatedFetch(
-      `${this.BASE_URL}/projects/${projectId}/tasks?status=${encodeURIComponent(status)}&page=0&size=${size}`,
+      `${this.BASE_URL}/projects/${projectId}/tasks?${filter}page=${page}&size=${size}`,
       { headers: this.getHeaders() },
     );
     if (!res.ok) throw new Error(`Failed to fetch tasks: ${res.statusText}`);

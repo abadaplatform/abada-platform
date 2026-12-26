@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Header } from '@/components/Header';
 import { Sidebar } from '@/components/Sidebar';
 import { WhatsNewCard } from '@/components/WhatsNewCard';
@@ -44,6 +44,7 @@ import { AplEditor } from '@/features/designer/AplEditor';
 import { useToast } from '@/components/ToastContext';
 import { playCue } from '@/lib/sound';
 import { useProjectWorkspace } from '@/hooks/useProjectWorkspace';
+import { useWaitingWork } from '@/hooks/useWaitingWork';
 import { useLiveInstanceOverlay } from '@/hooks/useLiveInstanceOverlay';
 import { PlaybackControl } from '@/components/PlaybackControl';
 import { useDryRunSimulation } from '@/hooks/useDryRunSimulation';
@@ -106,6 +107,18 @@ export default function App() {
     workspaceStatus, workspaceError, retryWorkspace,
     gitLink, setGitLink, gitManaged, overtakenEdits
   } = useProjectWorkspace(authenticated);
+
+  // Tasks waiting for the user and instances in progress: badges, a toast, the browser tab's title.
+  const waitingWork = useWaitingWork(authenticated ? activeProject?.id : undefined, useCallback((task, waiting) => {
+    if (currentView === 'inbox') return; // The list on screen already shows it.
+    showToast('info', `New task: ${task.name || 'Unnamed task'}`,
+      waiting === 1 ? '1 task is waiting for you.' : `${waiting} tasks are waiting for you.`,
+      { action: { label: 'Open Task Inbox', onSelect: () => setCurrentView('inbox') } });
+  }, [currentView, showToast]));
+  const pageTitle = useRef(document.title);
+  useEffect(() => {
+    document.title = waitingWork.tasks > 0 ? `(${waitingWork.tasks}) ${pageTitle.current}` : pageTitle.current;
+  }, [waitingWork.tasks]);
 
   useEffect(() => {
     if (!overtakenEdits.length) return;
@@ -637,6 +650,7 @@ export default function App() {
         onOpenSettings={() => setShowSettings(true)}
         currentView={currentView}
         onViewChange={setCurrentView}
+        waitingTasks={waitingWork.tasks}
         activeProject={activeProject}
         onOpenProjects={() => { setProjectDialogTab('open'); setShowProjects(true); }}
         readOnlyInstance={isLiveReadOnly}
@@ -700,6 +714,8 @@ export default function App() {
             onSelectInstance={(instance) => void openLiveInstance(instance)}
             onOpenInstanceDetail={(instance) => openDetailFrom({ view: 'designer' }, instance)}
             instancesRefreshKey={instancesRefreshKey}
+            runningInstances={waitingWork.runningInstances}
+            liveTick={waitingWork.tick}
             treeRefreshKey={treeRefreshKey}
             readOnly={gitManaged}
           />
@@ -916,7 +932,7 @@ export default function App() {
             />
           </>
         )}
-        {currentView === 'inbox' && <TaskInbox projectId={activeProject?.id} />}
+        {currentView === 'inbox' && <TaskInbox projectId={activeProject?.id} liveTick={waitingWork.tick} />}
         {currentView === 'administration' && <AdministrationView activeProject={activeProject} />}
         {currentView === 'insight' && <InsightPanel projectId={activeProject?.id} gitManaged={gitLink?.linked === true} />}
         {currentView === 'operations' && (

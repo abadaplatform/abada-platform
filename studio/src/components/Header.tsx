@@ -38,6 +38,8 @@ interface HeaderProps {
   onViewChange?: (view: NavTab) => void;
   activeProject?: Project;
   onOpenProjects?: () => void;
+  /** Tasks waiting in the user's inbox for the open project. */
+  waitingTasks?: number;
   readOnlyInstance?: boolean;
   /** Deployment comes from the project's Git branch; the button only starts the deployed version. */
   gitManaged?: boolean;
@@ -65,6 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
   onViewChange,
   activeProject,
   onOpenProjects,
+  waitingTasks,
   readOnlyInstance = false,
   gitManaged = false,
 }) => {
@@ -105,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Global View Navigation: never shrinks below its tabs */}
         <div className="flex flex-none items-center justify-center">
-          <ViewNav currentView={currentView} onViewChange={onViewChange}
+          <ViewNav currentView={currentView} onViewChange={onViewChange} waitingTasks={waitingTasks}
             showAdmin={getGroupsFromToken().includes('abada-admin')} />
         </div>
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle,
   ChevronLeft,
@@ -48,7 +48,11 @@ const STATUS_META: Record<string, { label: string; chip: string; dot: string }> 
   FAILED: { label: 'Failed', chip: 'bg-[#E76F51]/10 text-[#E76F51] border-[#E76F51]/30', dot: 'bg-[#E76F51]' },
 };
 
-export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
+export const TaskInbox: React.FC<{
+  projectId?: string;
+  /** Goes up when the project may have changed: the list reloads in place. */
+  liveTick?: number;
+}> = ({ projectId, liveTick = 0 }) => {
   const { showToast } = useToast();
   const [tasks, setTasks] = useState<EngineUserTaskDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,23 +80,36 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
   const [entityChange, setEntityChange] = useState<TaskEntityChangeDTO | null>(null);
   const [prefill, setPrefill] = useState<Pick<ChangeForm, 'prefilled' | 'hidden'>>({ prefilled: {}, hidden: [] });
 
-  const fetchTasks = useCallback(async () => {
-    setLoading(true);
+  const latestFetch = useRef(0);
+  /** `background` reloads the list alone: no spinner or error, and the open task keeps what was typed in it. */
+  const fetchTasks = useCallback(async (background = false) => {
+    const mine = ++latestFetch.current;
+    if (!background) setLoading(true);
     try {
       const data = await EngineAPI.getTasks(filter === 'all' ? undefined : filter, projectId);
+      if (mine !== latestFetch.current) return;
       setTasks(data);
-      // Keep the open task open, with its refreshed status (claimed, unclaimed…).
-      setSelectedTask((current) => (current ? data.find((t) => t.id === current.id) ?? null : null));
+      // Keep the open task open, with its refreshed status (claimed, unclaimed…). A background
+      // reload never closes it: someone may be filling its form.
+      setSelectedTask((current) => (current
+        ? data.find((t) => t.id === current.id) ?? (background ? current : null) : null));
     } catch (err) {
-      showToast('error', err instanceof Error ? err.message : 'Failed to load tasks');
+      if (!background && mine === latestFetch.current) showToast('error', err instanceof Error ? err.message : 'Failed to load tasks');
     } finally {
-      setLoading(false);
+      if (mine === latestFetch.current) setLoading(false);
     }
   }, [projectId, filter, showToast]);
 
   useEffect(() => {
     void fetchTasks();
   }, [fetchTasks]);
+
+  const seenTick = useRef(liveTick);
+  useEffect(() => {
+    if (seenTick.current === liveTick) return;
+    seenTick.current = liveTick;
+    void fetchTasks(true);
+  }, [liveTick, fetchTasks]);
 
   const loadForm = useCallback(async (task: EngineUserTaskDTO) => {
     setSchema(null);

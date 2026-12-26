@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { m } from 'motion/react';
+import { CountBadge } from '@/components/CountBadge';
 import { transition, useReducedMotion } from '@/lib/motion';
 import { navTabFor, type NavTab, type StudioView } from '@/lib/studioViews';
 
@@ -16,13 +17,15 @@ interface ViewNavProps {
   currentView: StudioView;
   onViewChange?: (view: NavTab) => void;
   showAdmin: boolean;
+  /** Tasks waiting in the user's inbox, shown on its tab. */
+  waitingTasks?: number;
 }
 
 /**
  * The header's view switcher. The highlight slides from the previous tab to
  * the new one (transform only); under reduced motion it moves without travel.
  */
-export const ViewNav: React.FC<ViewNavProps> = ({ currentView, onViewChange, showAdmin }) => {
+export const ViewNav: React.FC<ViewNavProps> = ({ currentView, onViewChange, showAdmin, waitingTasks = 0 }) => {
   const active = navTabFor(currentView);
   const reduced = useReducedMotion();
   const buttons = useRef(new Map<NavTab, HTMLButtonElement>());
@@ -36,7 +39,7 @@ export const ViewNav: React.FC<ViewNavProps> = ({ currentView, onViewChange, sho
     measure();
     // Labels change width when fonts load or the window resizes.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    buttons.current.forEach((button) => observer?.observe(button));
+    buttons.current.forEach((button) => observer?.observe(button, { box: 'border-box' }));
     return () => observer?.disconnect();
   }, [active, showAdmin]);
   const measured = !!pill && pill.width > 0;
@@ -58,7 +61,7 @@ export const ViewNav: React.FC<ViewNavProps> = ({ currentView, onViewChange, sho
           data-cuelume-select
           aria-current={active === tab.id ? 'page' : undefined}
           onClick={() => onViewChange?.(tab.id)}
-          className={`relative z-10 text-xs px-2.5 xl:px-4 py-1.5 rounded-lg transition-colors duration-[var(--duration-base)] font-medium whitespace-nowrap border ${
+          className={`relative z-10 inline-flex items-center gap-1.5 text-xs px-2.5 xl:px-4 py-1.5 rounded-lg transition-colors duration-[var(--duration-base)] font-medium whitespace-nowrap border ${
             tab.id === 'administration' ? 'ml-1' : ''} ${
             active === tab.id
               // The sliding highlight paints the background; before it is measured the tab paints its own.
@@ -67,6 +70,10 @@ export const ViewNav: React.FC<ViewNavProps> = ({ currentView, onViewChange, sho
           }`}
         >
           {tab.label}
+          {tab.id === 'inbox' && (
+            <CountBadge count={waitingTasks} tone="attention"
+              label={`${waitingTasks} task${waitingTasks === 1 ? '' : 's'} waiting for you`} />
+          )}
         </button>
       ))}
     </nav>

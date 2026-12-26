@@ -31,6 +31,15 @@ describe('ViewNav', () => {
     expect(onViewChange).toHaveBeenCalledWith('operations');
   });
 
+  it('counts the waiting tasks on the Task Inbox tab, and shows nothing at zero', () => {
+    const nav = (waitingTasks: number) => render(
+      <MotionProvider><ViewNav currentView="designer" showAdmin={false} waitingTasks={waitingTasks} /></MotionProvider>);
+    const inbox = (container: HTMLElement) => container.querySelectorAll('button')[1].textContent;
+    expect(inbox(nav(0))).toBe('Task Inbox');
+    expect(inbox(nav(1))).toBe('Task Inbox11 task waiting for you');
+    expect(inbox(nav(120))).toBe('Task Inbox99+120 tasks waiting for you');
+  });
+
   it('brings a view in from the side of its tab', () => {
     expect(switchDirection('designer', 'operations')).toBe(1);
     expect(switchDirection('insight', 'inbox')).toBe(-1);

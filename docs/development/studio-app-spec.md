@@ -114,6 +114,10 @@ from the deployed table, not re-derived from a model call.
   running/completed/waiting/failed states. The instance DTO carries its exact
   definition deployment identifier so a later process version cannot alter
   this projection.
+- Badges (`hooks/useWaitingWork.ts`) show the caller's open tasks on Task Inbox
+  and the project's `RUNNING` instances on the Instances tab. They follow the
+  project event stream, with polling as the fallback; a background browser tab
+  closes its stream and only polls. A task that arrives also raises a toast.
 - **Review AI Optimization** opens the governed Insight proposal surface.
   Loading, empty and error outcomes are shown there and never redirect to the
   real-time audit stream.
