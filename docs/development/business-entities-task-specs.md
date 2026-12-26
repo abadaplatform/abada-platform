@@ -138,7 +138,7 @@ the deployment reports contradictions and required fields nothing fills.
 Contract: [`business-entities.md`](../reference/business-entities.md#fields-filled-by-a-form).
 Both sides run `engine/src/test/resources/forms/entity-link-conformance.json`.
 The prefilled form of a change request, limited to the fields the change
-process may touch, comes with B4.
+process may touch, came with B4.
 
 ## B2 — Create and seal, engine side (done)
 
@@ -184,6 +184,28 @@ Choices the sketch left open:
 - A step that cannot read its entity opens the incident `ENTITY_NOT_ATTACHED`
   instead of failing the command that reached it; at start, the start is refused.
 - A called process cannot start on an entity; it takes the key as an input.
+
+## B4 — Change requests (done)
+
+`metadata.entity` with `mode: change`, `reason` and `approved_by`; `V50` adds
+`entity_change_requests` and the append-only `entity_change_decisions`; the next
+version is sealed in the completing transaction. Studio: *Propose a change*,
+the prefilled form, the comparison in the approving task, versions and what
+changed. Exit demo: `EntityChangeTest` (an agent proposes, two people approve)
+and, without an agent, `customer_update_demo` in `examples/entity-demo`. Reference:
+[`business-entities.md`](../reference/business-entities.md#changing-an-entity).
+
+Choices the sketch left open:
+
+- A change is made on the entity the process starts on, not mid-run: the lock and
+  the approvals then belong to one instance.
+- Missing approvals do not block the end of the process. The request is
+  `ABANDONED` with the reason, and the entity is unchanged.
+- Four-eyes covers the requester and anyone who set a proposed value.
+- An approval is bound to the values and reason it saw; changing them voids it.
+- `APPROVED` is not a stored status: it is derived from the decisions.
+- A process deployed with an older type than the entity's cannot change it until
+  it is deployed again.
 
 ## B1 — Graphical Entity Type editor (done)
 

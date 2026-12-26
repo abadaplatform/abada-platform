@@ -1,8 +1,8 @@
 # Entity Types (Business Entities, B1)
 
-Status: **B1, B2 and B3 implemented** (resource kind, schema, rules,
-validation, graphical editor in Studio; processes seal entities and attach
-them, see [`business-entities.md`](business-entities.md)). Change requests are B4
+Status: **B1 to B4 implemented** (resource kind, schema, rules,
+validation, graphical editor in Studio; processes seal entities, attach them
+and change them, see [`business-entities.md`](business-entities.md)).
 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing in this page changes how existing processes deploy or run.
@@ -72,7 +72,7 @@ retention: { years: 10, legal_hold: allowed }
 | `business_key` | Exactly one of `template` or `from_start_input` (name of the start input carrying the key). |
 | `fields` | 1 to 200 fields. |
 | `change.defaults` | `approvals.min` (1–10, default 1), `approvals.four_eyes` (default true), `sensitive_fields_need` (default 2, never below `approvals.min`). |
-| `change.processes` | Every process allowed to change an entity of this type, each with the top-level `fields` it may change and an optional `approvals` override. A process not listed cannot change the entity. |
+| `change.processes` | Every process allowed to change an entity of this type, each with the top-level `fields` it may change and an optional `approvals` override. A process not listed cannot change the entity. See [Changing an entity](business-entities.md#changing-an-entity). |
 | `retention` | `years` (1–100) and `legal_hold` (`allowed` or `not_allowed`). Applied by B5. |
 
 ### Fields
@@ -157,9 +157,9 @@ type. The type stays the only place where those rules are written. See
 
 ## Not yet
 
-- A change process the type lists but the project has not deployed is a
-  deployment warning (`ABADA-APL-ENTITY-003`), not an error, until change
-  processes can run in `change` mode (B4).
+- A change process the type lists but the project has not deployed stays a
+  deployment warning (`ABADA-APL-ENTITY-003`), not an error: the creating
+  process and the change processes can be deployed in any order.
 - Moving a field into another object is a YAML edit; the graphical editor
   reorders a field among its neighbours.
 

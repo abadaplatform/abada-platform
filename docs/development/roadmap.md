@@ -296,7 +296,7 @@ an entity at start or mid-run, to read a pinned version or to change it.
 - [x] B1 Entity Types: `ENTITY_TYPE` project resource, validation, graphical Studio editor like the Form Designer with the YAML side by side or behind a switch, Git sync export and import (see [`entity-types.md`](../reference/entity-types.md))
 - [ ] B2 Create and seal: `metadata.entity` with mapping, version 1 sealed in the ending transaction, hash chain, Ed25519 signature, outbox events, read and verify API, Studio entity view (engine side done: tables, mapping checks, sealing, signature, API; see [`business-entities.md`](../reference/business-entities.md); the Studio entity view is done, and an instance shows its entity as a draft while it runs; still open: the node and actor that wrote each field, in the provenance)
 - [x] B3 Attach: entity on instance start, `entity-attach` node in `read` mode pinned to a version, lineage links, replay on the same version, attached entities in the instance's Entity tab (see [`business-entities.md`](../reference/business-entities.md#attaching-an-entity))
-- [ ] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check
+- [x] B4 Change requests: several change processes per type with allowed fields, change lock, JSON Patch and diff, four-eyes, agent-proposed patches, commit with optimistic check, prefilled form limited to the allowed fields (see [`business-entities.md`](../reference/business-entities.md#changing-an-entity))
 - [ ] B5 Compliance: per-entity keys and crypto-shredding for personal data, retention and legal hold, evidence export and offline verifier
 
 ## Track — Model compatibility (1.3.0)

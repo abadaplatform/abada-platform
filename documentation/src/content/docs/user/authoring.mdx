@@ -263,7 +263,9 @@ flow:
   stricter than the entity, never looser, and it can still hold fields of its
   own. A process that creates that entity needs no mapping for these fields.
   Deploying it reports a form that contradicts the entity type and a required
-  entity field that nothing fills. Details:
+  entity field that nothing fills. In a process that changes an entity, the same
+  form opens with the values of today and leaves out the fields that process
+  may not change. Details:
   [linked forms](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/business-entities.md#fields-filled-by-a-form).
 - **Tool servers and other files.** The same **+** on `resources` creates a
   **Tool server (MCP)** from a form (its address, and for each tool whether

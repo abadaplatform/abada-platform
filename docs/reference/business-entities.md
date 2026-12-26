@@ -1,8 +1,9 @@
-# Business Entities (create, seal, attach)
+# Business Entities (create, seal, attach, change)
 
-Status: **B2 and B3 implemented.** A process in `create` mode seals a signed,
+Status: **B2, B3 and B4 implemented.** A process in `create` mode seals a signed,
 verifiable entity when it completes; another process attaches it, read only, at
-start or mid-run. Change requests are B4, crypto-shredding and offline
+start or mid-run; a process in `change` mode proposes the next version, which is
+sealed once people approve it. Crypto-shredding and offline
 verification are B5 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing here changes a process without `metadata.entity`.
@@ -14,7 +15,7 @@ There is one concept, the **entity**, in one of two states:
 | State | When | What it is |
 | --- | --- | --- |
 | **Draft** | The instance is still running | The mapping evaluated over the instance's current variables. Computed on every read: nothing is stored, hashed, signed or numbered, and the business key is only a preview. |
-| **Sealed** | The instance completed | Version 1, stored, hashed, chained and signed. It can no longer be edited. |
+| **Sealed** | The instance completed | Version 1, stored, hashed, chained and signed. It can no longer be edited: a [change](#changing-an-entity) seals the next version beside it. |
 
 A failed or cancelled instance leaves no entity. A draft is a view of the
 instance, not a record: it is absent from the project's entity list and must
@@ -30,7 +31,7 @@ metadata:
   name: KYC onboarding
   entity:
     type: customer_kyc        # an Entity Type of the project (entity-types.md)
-    mode: create              # create | read (see Attaching an entity)
+    mode: create              # create | read | change (see below)
     seal_on: end              # sealed when the instance completes
     mapping:                  # entity field: expression over the instance variables
       full_name: ${applicant.name}
@@ -89,7 +90,8 @@ and may be left out altogether:
 | A change process listed by the type is not deployed in the project (warning) | `ABADA-APL-ENTITY-003` |
 | The only form field linked to a required entity field can be left blank or hidden, or a task form is linked to another Entity Type and is not copied (warnings) | `ABADA-APL-ENTITY-004` |
 | A form's link does not hold: unknown type or field, incompatible type, looser rule | `ABADA-FORM-002` |
-| A linked entity `pattern` cannot be checked by the form (warning) | `ABADA-FORM-003` |
+| A linked entity `pattern` cannot be checked by the form, or a change process may not change a linked field, which is left out (warnings) | `ABADA-FORM-003` |
+| In `change` mode, the process has fewer approving steps than the change can need | `ABADA-APL-ENTITY-005` |
 
 The deployment pins the type: an immutable copy goes to `entity_types` (a
 new version only when the document changed) and the binding, with the type
@@ -167,7 +169,7 @@ edit a row: verification detects it.
 ## Attaching an entity
 
 A process reads a sealed entity in one of two ways. Both are read only: the
-instance never changes the entity.
+instance never changes the entity ([changing it](#changing-an-entity) is a mode of its own).
 
 **At start**, when the process is about one entity:
 
@@ -194,7 +196,7 @@ process that does not declare `mode: read`. When the entity cannot be attached
   type: entity-attach
   entity_type: customer_kyc
   key: ${customer_ref}        # expression giving the business key
-  mode: read                  # the only mode today
+  mode: read                  # the only mode of this step
   result_variable: customer
   next: route
 ```
@@ -230,21 +232,137 @@ so later expressions read `${customer.data.risk_level}`.
 To try it, use the second process of
 [`examples/entity-demo`](../../examples/entity-demo/README.md).
 
+## Changing an entity
+
+A sealed version is never edited. A change is a **change request**, carried by
+a process: someone proposes values, other people approve them, and the engine
+seals the next version. The Entity Type lists the processes that may do it, and
+the fields each one may touch
+([`change.processes`](entity-types.md)).
+
+```yaml
+metadata:
+  key: kyc_risk_review
+  name: KYC risk review
+  entity:
+    type: customer_kyc
+    mode: change
+    result_variable: customer       # the entity as it is today, like mode read
+    mapping:                        # the fields this process proposes
+      risk_level: ${proposed_risk}
+    reason: ${reason}               # required: why it changes
+    approved_by:                    # the steps that approve, and the outcome that does
+      - { node: first_review, accept: approve }
+      - { node: second_review, accept: approve }
+```
+
+It starts like a process in `read` mode, with `entityKey`, or from
+`POST …/entities/{entityId}/change-requests`. Fields linked by a task form need
+no mapping line, as in `create` mode.
+
+### What the process may touch
+
+- At deployment, a mapped field outside the `fields` the type allows for this
+  process is refused, and so is a process the type does not list
+  (`ABADA-APL-ENTITY-002`). `approved_by` must have at least as many steps as
+  the approvals the change can need, counting `sensitive_fields_need` when the
+  process fills a `sensitive` or `pii` field (`ABADA-APL-ENTITY-005`).
+- In a linked form, the fields this process may not change are left out of its
+  deployed copy, with the warning `ABADA-FORM-003`. The form resource is not
+  modified, so one form can serve several processes.
+- The other fields of the entity are carried over unchanged. A process cannot
+  change the business key.
+
+### The prefilled form
+
+The task form opens with the values of today in its linked fields, or with the
+values already proposed when the task comes back for a correction. `pii` values
+are given to the task's form only, not to the `result_variable`. A `pii` field
+left as it was is not written to the instance's variables.
+
+A variable that was never set leaves the field as it is. `null` or an empty
+text empties an optional field, and is refused for a required one. When every
+value ends up as it was, there is nothing to change.
+
+### Approvals
+
+- A task named in `approved_by` shows the change: each field now and proposed,
+  the reason, and the approvals given.
+- With `four_eyes` (the default), the person who started the change and anyone
+  who set its values cannot approve it. The same person never counts twice.
+- An approval holds for the exact values and reason. If either changes later,
+  the approvals given before no longer count.
+- Studio sends back the `digest` of what the reviewer saw. The decision is
+  refused when the values changed in between.
+- Any other outcome of an approving step cancels the approvals given so far.
+- An agent can propose the values (map its result, for example
+  `${proposal.risk_level}`). It can never approve: approving steps are human
+  tasks.
+
+### Applying the change
+
+When the instance completes, in the same transaction:
+
+| Situation | Result | Status |
+| --- | --- | --- |
+| Enough approvals of the current values | The next version is sealed, chained to the previous one and signed | `COMMITTED` |
+| The last decision of an approving step refused it | The entity is unchanged | `REJECTED` |
+| Approvals missing, nothing to change, or the instance failed or was cancelled | The entity is unchanged, and the request says why | `ABANDONED` |
+
+While the instance runs the request is `OPEN`. An entity has one open request at
+a time: starting a second one is refused with `409` and the name of the process
+that holds it. The version the change started from is checked again when it is
+applied. If a value breaks the type, the completing command is refused like in
+`create` mode, and the task stays open.
+
+A new version follows the Entity Type pinned by the change process. A field the
+type no longer declares is not carried over. A process deployed with an older
+type than the entity's is refused at start (`422`): deploy it again.
+
+The content of a version made by a change has one more object:
+
+```json
+"change": { "request_id": "…", "base_version": 1, "process": "kyc_risk_review",
+            "reason": "New sanctions list", "requested_by": "alice",
+            "approved_by": [ { "user": "bob", "activity": "first_review", "at": "…" },
+                             { "user": "carol", "activity": "second_review", "at": "…" } ],
+            "fields": [ "risk_level" ] }
+```
+
+It is covered by the hash and the signature like the rest. The proposed values are
+kept as a JSON Patch (RFC 6902) in `entity_change_requests`, `pii` values
+encrypted. `entity_change_decisions` holds every proposal, approval and refusal;
+on PostgreSQL it is append-only. The instance's history gets
+`ENTITY_CHANGE_REQUESTED` and `ENTITY_CHANGE_COMMITTED`, `_REJECTED` or
+`_ABANDONED`, and the outbox an `entity.version.committed` event, without field
+values.
+
+To try it, use the third process of
+[`examples/entity-demo`](../../examples/entity-demo/README.md).
+
 ## API
 
-All routes are project-scoped and read-only; there is no direct write route.
+All routes are project-scoped. There is no direct write route: the only `POST`
+on an entity starts a change process.
 Any project member may call them, except the instance route, which takes the
 same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 
 | Route | Returns |
 | --- | --- |
 | `GET /v1/projects/{projectId}/entities?type=&key=&page=&size=` | Entities, newest first: id, type, business key, status, head version, creating instance. |
-| `GET /v1/projects/{projectId}/entities/{entityId}` | One entity. |
-| `GET /v1/projects/{projectId}/entities/{entityId}/versions/{n}` | The stored content with its hashes, signature and key id. `pii` values are decrypted for members with OPERATOR, MAINTAINER or OWNER; other members see `{"$pii": …}`. |
+| `GET /v1/projects/{projectId}/entities/{entityId}` | One entity; `openChangeRequestId` when a change is in progress. |
+| `GET /v1/projects/{projectId}/entities/{entityId}/versions/{n}` | The stored content with its hashes, signature and key id. `pii` values are decrypted for members with OPERATOR, MAINTAINER or OWNER; other members see `{"$pii": …}`. `changeRequestId` and `reason` for a version made by a change. |
+| `GET /v1/projects/{projectId}/entities/{entityId}/diff?from=&to=` | `{ from, to, changes[{name, label, classification, before, after}] }`, the fields that differ between two versions. |
+| `GET /v1/projects/{projectId}/entities/{entityId}/change-processes` | The deployed processes that can change it: `[{ key, name, fields[] }]`. |
+| `POST /v1/projects/{projectId}/entities/{entityId}/change-requests` | Body `{ process, variables? }`. Starts that process on the entity (OPERATOR) and returns `{ changeRequestId, processInstanceId }`. `409` when a change is in progress, `422` for a process that cannot change it. |
+| `GET /v1/projects/{projectId}/entities/{entityId}/change-requests` | Its change requests, newest first. |
+| `GET /v1/projects/{projectId}/entities/{entityId}/change-requests/{requestId}` | One request: status, reason, fields before and after, approvals, `digest`. |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/entity-change` | The change as the caller of the task sees it: `{ change, approveOutcome, refusal, message }`. `refusal` is why this person cannot approve now (`REQUESTER`, `AUTHOR`, `ALREADY_APPROVED`, `NOT_READY`), or null. |
+| `POST /v1/projects/{projectId}/tasks/{taskId}/decision` | Accepts `entityChange`, the `digest` the reviewer saw. |
 | `GET /v1/projects/{projectId}/entities/{entityId}/verify` | `{ valid, headVersion, versions[{version, contentIntact, chainIntact, signatureValid, keyId}], problems[] }`, recomputed from what is stored. |
 | `GET /v1/projects/{projectId}/entities/signing-keys` | Public keys (X.509 SubjectPublicKeyInfo DER, base64), status and dates. |
 | `GET /v1/projects/{projectId}/instances/{instanceId}/entity` | The entity the instance creates, draft or sealed, and the ones it read (below). |
-| `POST /v1/projects/{projectId}/processes/{processKey}/start?entityKey=` | Starts an instance; `entityKey` names the entity a process in `read` mode starts on. |
+| `POST /v1/projects/{projectId}/processes/{processKey}/start?entityKey=` | Starts an instance; `entityKey` names the entity a process in `read` or `change` mode starts on. |
 
 ### The entity of an instance
 
@@ -266,6 +384,8 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 - `state` is `NONE` (the process version declares no entity), `DRAFT`, `SEALED`
   (`entity` holds the summary, `fields` is empty: read the version) or
   `NOT_CREATED` (the instance ended without sealing).
+- `change` is the change request the instance carries, in `change` mode; `state`
+  is then `NONE`.
 - `attached` lists what the instance read, oldest first, in every state.
   `version` is what it read, `headVersion` the entity's version today;
   `activityId` is null when the instance started on the entity.
@@ -307,13 +427,23 @@ fields show as *encrypted* for members who may not read them. **Verify** asks
 the engine to recompute every hash, chain link and signature and lists any
 problem it finds.
 
+**Changes**, under the data, lists what was asked, by whom and what became of
+it. **Propose a change** offers the processes that can change this entity, with
+the fields each one can touch. The first task is then in the **Task Inbox**: its
+form is prefilled, and the approving task compares the values. A person who
+cannot approve sees why, and the button is disabled. After a change, the entity
+shows what changed since the previous version, the reason and who approved, and
+**Version** shows any earlier version. The **Entity** tab of the change
+instance shows the same request.
+
 ## Not yet
 
 - Per-field provenance names the mapping expression and the instance; the
   node and the actor kind that wrote each variable need variable-writer
   tracking in the engine.
-- `change` mode and the `entity-seal` node (B4). `read` is the only mode of
-  `entity-attach`.
+- The `entity-seal` node. `read` is the only mode of `entity-attach`: a change is
+  made on the entity the process starts on.
+- Archiving an entity, and changing its business key.
 - A called process (`call-process`, `for-each`, `delegates`) cannot start on an
   entity: pass the key as an input and attach it inside.
 - Retention, legal hold, crypto-shredding, offline verifier, key rotation

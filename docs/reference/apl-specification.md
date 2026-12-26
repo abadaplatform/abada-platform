@@ -92,10 +92,13 @@ metadata:                 # required — authoring metadata
       sensitive: <bool>   #   optional — default false; masked in redacted agent evidence
   entity:                 # optional — Business Entity this process creates or starts on (ADR-004)
     type: <typeKey>       #   required — an Entity Type of the project
-    mode: create          #   optional — create (default) | read
+    mode: create          #   optional — create (default) | read | change
     seal_on: end          #   create only, optional — end (default): sealed when the instance completes
-    result_variable: <identifier>  # read only, required — variable that receives the entity
-    mapping:              #   create only — entity field to expression, e.g. full_name: ${applicant.name}; fields filled by a linked task form need no line
+    result_variable: <identifier>  # read and change, required — variable that receives the entity
+    mapping:              #   create and change — entity field to expression, e.g. full_name: ${applicant.name}; fields filled by a linked task form need no line
+    reason: <expression>  #   change only, required — why the entity changes, e.g. ${reason}
+    approved_by:          #   change only, required — the human-input steps that approve
+      - { node: <nodeId>, accept: <outcome> }
 flow:                     # required — the executable graph
   entry: <nodeId>         # required — id of the start node
   nodes: [ <APLNode>, ... ]  # required — at least one node
@@ -114,7 +117,11 @@ the mapped fields and those filled by a linked task form (§2.9) only, hashed, c
 The deployment checks the mapping against the project's Entity Type and pins
 that type's version. In `read` mode the process starts on an existing sealed
 entity, named by `entityKey` in the start request; the `entity-attach` node
-(§3.4a) does the same mid-run. See [`business-entities.md`](business-entities.md).
+(§3.4a) does the same mid-run. In `change` mode the process starts on an entity too,
+and seals its next version when it completes, if the steps in `approved_by` gave
+enough approvals. The Entity Type lists the processes that may do so and the
+fields each may touch; `approved_by` names `human-input` steps with declared
+outcomes. See [`business-entities.md`](business-entities.md).
 
 - `version` is currently `abada.io/v1`. It is the APL language version, not a
   process semantic version.
@@ -1341,8 +1348,8 @@ validation path. Failures abort the deployment transaction.
 | `ABADA-BPMN-MIGRATION-001` | uncertain migration | explicit migration when semantics cannot be preserved |
 | `ABADA-FORM-001` | task form refused | a human node's `formKey` resolves to a FORM resource that is not valid JSON, uses an unknown type, breaks a rule or layout constraint, has a non-portable `pattern` or a `visible_when` outside the portable subset (§2.9) |
 | `ABADA-FORM-002` | form link refused | a form linked to an Entity Type names an unknown type or field, fills one entity field twice, uses a type that cannot fill it, or sets a looser rule (§2.9) |
-| `ABADA-FORM-003` | form link warning | the linked entity field has a `pattern` a form cannot check; it is checked at sealing |
-| `ABADA-APL-ENTITY-001..004` | Business Entity binding | see [`business-entities.md`](business-entities.md#at-deployment) |
+| `ABADA-FORM-003` | form link warning | the linked entity field has a `pattern` a form cannot check (it is checked at sealing), or a change process may not change it (the field is left out) |
+| `ABADA-APL-ENTITY-001..005` | Business Entity binding | see [`business-entities.md`](business-entities.md#at-deployment) |
 | `ABADA-APL-VALIDATION-001` | native APL rejection | unsupported node type, broken `next`/`rules.then`/`branches` targets, `branches`+`next` combination, a cycle without a loop bound (§2.3), non-webhook entry, an expression that is not valid CEL, a script task while scripts are disabled, invalid `outcomes` (count, name, target, comment rule, or `outcomes` together with `next`), invalid agent `routes` (count, name, target, description, a `when` that is not valid CEL, `routes` together with `next`, or an `output_schema` that is not an object or declares `route`), an agent model or fallback model outside `abada.agent.allowed-models`, a boundary on a node type that cannot have one, an `on_timeout.after` outside `PT1S`–`P365D`, `escalate_to` without `sla_hours`, invalid or duplicate `metadata.variables` |
 
 The `strict` parse option escalates vendor-directive warnings to errors;

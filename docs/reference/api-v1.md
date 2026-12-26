@@ -168,6 +168,13 @@ missing required comment, a comment over 4 000 characters, variables that set
 task with outcomes is `400` too. `Idempotency-Key` is honoured; its fingerprint
 uses a digest of the comment, never the text.
 
+A task that approves a change of a Business Entity (`entityChange: true` on its
+detail) is read with `GET /api/v1/projects/{projectId}/tasks/{taskId}/entity-change`.
+Its `change.digest` may be sent back as `entityChange` in the decision: the
+decision is refused when the proposed values changed since. The person who asked
+for the change or set its values cannot approve it. Routes:
+[`business-entities.md`](business-entities.md#api).
+
 ## Incidents
 
 `GET /api/v1/projects/{projectId}/incidents` lists a project's incidents,
