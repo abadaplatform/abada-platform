@@ -69,6 +69,7 @@ flow:
 | `agent` | A model call, run by an agent worker outside the database transaction; the engine checks its result |
 | `engine-task` | Work done by any external worker on a topic (an integration, a system call) |
 | `script` | A small server-side script, run inside the transaction |
+| `entity-attach` | Reads a signed business record another process produced, by its key |
 | `decision-table` | Deterministic rules, evaluated inside the transaction and audited |
 | `human-input` | A task for people in the listed groups, optionally with a form and review outcomes |
 | `condition` | Exclusive branch on `rules` |

@@ -1,9 +1,8 @@
 # Entity Types (Business Entities, B1)
 
-Status: **engine side of B1 and B2 implemented** (resource kind, schema,
-rules, validation; processes in `create` mode seal entities, see
-[`business-entities.md`](business-entities.md)). Attaching entities is B3,
-change requests are B4
+Status: **engine side of B1, B2 and B3 implemented** (resource kind, schema,
+rules, validation; processes seal entities and attach them, see
+[`business-entities.md`](business-entities.md)). Change requests are B4
 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing in this page changes how existing processes deploy or run.

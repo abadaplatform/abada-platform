@@ -123,7 +123,8 @@ touched. The same layers appear during a **Dry Run** in the designer.
   and a value the entity type refuses is flagged before it blocks the end.
   When the process ends, the same entity is **Sealed**: signed, numbered and no
   longer editable, with **Verify** to check that nothing changed since. The
-  same tab is in the inspector on the canvas.
+  same tab is in the inspector on the canvas. Entities the instance only reads
+  are listed under **Attached, read only**, each with the version it read.
 - **Lineage** — the processes that called this instance and the ones it called.
 - **Versions** — the versions of the process, with this instance's marked. An
   instance stays on the version it started on.
@@ -245,6 +246,7 @@ instance — other branches, timers — keeps going.
 | `WORK_FAILED` | A step's last attempt failed and the step has no `on_error` | Fix the cause (provider key, quota, worker), then retry |
 | `LOOP_EXHAUSTED` | A loop reached `max_iterations` and has no `on_exhausted` | Retry (the step starts a fresh pass) or cancel |
 | `MISSING_CORRELATION_KEY` | A message wait has no `correlationKey` value | Set the variable, then retry |
+| `ENTITY_NOT_ATTACHED` | An `entity-attach` step found no entity with its key, or the entity was erased or fails its integrity check | Correct the variable that gives the key, then retry |
 | `CHILD_FAILED` | A called process failed, was cancelled, or could not start (inputs, depth) and the call step has no `on_error` | Look at the child (it is linked from the instance), fix the cause, then retry: a new child starts |
 | `TOOL_OUTCOME_UNKNOWN` | An agent write was interrupted and its tool server takes no idempotency key, so it may or may not have happened | Check the target system, then confirm: **It happened** or **It did not happen**. The agent resumes with that fact; the write is never re-sent blindly |
 
