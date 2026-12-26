@@ -186,8 +186,8 @@ export function pointerLine(source: string, pointer: string | undefined): number
   return lineOf(open(source, lines), lines, pointerPath(pointer));
 }
 
-/** Applies one change to the YAML tree. The caller has checked that the source reads. */
-function edit(source: string, change: (doc: Document) => void): string {
+/** Applies one change to the YAML tree, untouched lines kept. The caller has checked that the source reads. */
+export function edit(source: string, change: (doc: Document) => void): string {
   const doc = open(source);
   const normalised = doc.toString({ lineWidth: 0 });
   change(doc);

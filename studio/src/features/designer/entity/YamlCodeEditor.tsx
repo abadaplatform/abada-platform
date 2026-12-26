@@ -22,11 +22,14 @@ export const YamlCodeEditor: React.FC<{
   problems: LineProblem[];
   /** Moves the cursor to a line; a new object moves it again. */
   reveal?: { line: number } | null;
-}> = ({ value, onChange, onUndo, onRedo, label, problems, reveal }) => {
+  /** Text that is not YAML or JSON: no highlighting. */
+  plain?: boolean;
+}> = ({ value, onChange, onUndo, onRedo, label, problems, reveal, plain }) => {
   const lines = useMemo(() => {
+    if (plain) return value.split('\n').map((text) => [{ kind: 'text' as const, text }]);
     const tokens = tokenizeYaml(value);
     return value.endsWith('\n') ? [...tokens, []] : tokens;
-  }, [value]);
+  }, [value, plain]);
   const byLine = useMemo(() => {
     const map = new Map<number, string[]>();
     problems.forEach((problem) => map.set(problem.line, [...(map.get(problem.line) ?? []), problem.message]));
