@@ -1,6 +1,7 @@
 package com.abada.engine.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.abada.engine.AbadaEngineApplication;
 import com.zaxxer.hikari.HikariDataSource;
@@ -64,6 +65,17 @@ class EventStreamConnectionPoolTest {
         assertThat(replica.getEnvironment().getProperty("spring.jpa.open-in-view")).isEqualTo("false");
     }
 
+    /**
+     * Waits for one moment without any connection in use while every stream is
+     * open. The engine's own pollers borrow one for a few milliseconds, so a single
+     * reading can meet them; a connection held by a stream would never come back.
+     */
+    private static void awaitNoConnectionInUse() {
+        await().alias("no connection in use while " + STREAMS + " streams are open")
+                .pollInterval(Duration.ofMillis(20)).atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(pool().getHikariPoolMXBean().getActiveConnections()).isZero());
+    }
+
     @Test
     void moreOpenStreamsThanPooledConnectionsLeaveThePoolFreeAndTheApiAnswering() throws Exception {
         List<ProjectEventStreamTest.Stream> streams = new ArrayList<>();
@@ -73,8 +85,7 @@ class EventStreamConnectionPoolTest {
             }
             awaitConnected(streams);
 
-            assertThat(pool().getHikariPoolMXBean().getActiveConnections())
-                    .as("connections checked out while %d streams are open", STREAMS).isZero();
+            awaitNoConnectionInUse();
 
             // Ordinary requests keep being served, well within the pool's acquisition timeout.
             for (int call = 0; call < POOL_SIZE * 4; call++) {
@@ -94,7 +105,7 @@ class EventStreamConnectionPoolTest {
             for (ProjectEventStreamTest.Stream stream : streams) {
                 stream.await(event -> instance.equals(event.instanceId()) && "TASK_CREATED".equals(event.type()));
             }
-            assertThat(pool().getHikariPoolMXBean().getActiveConnections()).isZero();
+            awaitNoConnectionInUse();
         } finally {
             streams.forEach(ProjectEventStreamTest.Stream::close);
         }
