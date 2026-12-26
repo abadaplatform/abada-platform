@@ -5,7 +5,7 @@ This is the only active roadmap. It replaces `roadmap-to-1.0.md`,
 `saas-roadmap.md`, which are kept for history in `docs/archive/`. Release publication gates in
 `1.0-rc-publication-gates.md` still apply to every candidate.
 
-Last reviewed: 2026-12-24. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
+Last reviewed: 2026-12-26. Horizon: 2026-09-28 → 2027-01-24. M1–M4 shipped early
 (1.1.0 on 2026-10-14); M5 shipped as 1.2.0 (tagged 2026-11-12, published
 2026-11-22). The public launch is no longer on 1.2.0: it waits for **1.3.0, the
 launch release** (Git sync, Business Entities, Kubernetes; see below), planned
@@ -24,7 +24,7 @@ in 1.3.0, and the public launch (r/java, Show HN, planned around FOSDEM
 | Git sync (M6) | G1 export and import, G2 commit SHA on deploy and CI recipe, G3 Git-managed projects, G4 two-way sync between Studio and the branch (added 2026-12-24) | A local authoring tool (VS Code extension), pull requests from Studio |
 | Business Entities | B1 Entity Types and graphical editor, B2 create and seal, B3 attach, B4 change requests | B5 compliance |
 | Kubernetes (M7) | C1 Helm chart, C2 engine on Kubernetes, C3 Kubernetes gate in CI | C4–C8 |
-| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, a Studio `/agents` list |
+| Other | U0 requests adapted to recent models | N1 Office files, SDK track L1–L7, notifications W1–W5, a Studio `/agents` list |
 
 The three tracks run in parallel. G1 comes first in Git sync because G2 and
 the export of Entity Types (B1) build on it; Kubernetes depends on neither.
@@ -277,6 +277,28 @@ worker SDK stays in `sdk/java` for now.
 - [ ] L5 Go SDK (`abada-sdk-go`, Go module): worker and API clients; `context.Context` on every call; passes L1
 - [ ] L6 Java API client: `sdk/java` gains the API client next to its worker client, so every language offers both; passes L1
 - [ ] L7 Release and documentation: each SDK repository publishes its own versions after passing the pinned suite; the engine release gate runs the shipped SDKs against each candidate; a quick-start per language in the user guide; the README, site and claims register list only the SDKs that have shipped
+
+## Track — Notifications (after the 1.3.0 launch)
+
+Added on 2026-12-26. Nothing here enters 1.3.0; dates are set after the launch.
+
+A person learns that work is waiting for them even when Studio is closed.
+Studio first gains one notification centre, then delivery channels are added as
+plugins, Slack first.
+
+**Guardrails:** the engine decides who is notified, from task assignment and
+project roles, and a channel only decides how; no network call inside a
+workflow transaction, and a channel that is down never delays a process or
+another channel; nothing leaves the installation until a channel is configured,
+and only to hosts an administrator allows; a message carries the process and
+task names, the due date and a link, never process variables unless the project
+chooses to; following the link still requires sign-in and access.
+
+- [ ] W1 Notification centre in Studio: direct links to a task, an instance and an incident; one common event when an incident opens; recipients computed by the engine (assignee, candidate groups, escalation groups, tool approvers, project operators); a bell with read and unread across all projects; preferences per topic; browser notifications while Studio is open in a background tab. Done when a task created in a project that is not open appears in the bell and one click opens it
+- [ ] W2 Signed webhook: subscriptions filtered by project and topic, signed following the Standard Webhooks specification, with a timeout and separate retries per destination; `abada.outbox.webhook-urls` keeps working. Done when a failing destination delays neither the others nor the engine, on PostgreSQL with two engines
+- [ ] W3 Slack and e-mail: the channel plugin contract (settings, test send, delivery result), encrypted credentials, a delivery log; Slack through an app created by the customer, to channels and direct messages; e-mail through the customer's SMTP server; channels chosen per project and per group. Done when nothing is lost after Slack is unreachable for an hour
+- [ ] W4 Microsoft Teams (Power Automate Workflows) and Mattermost, on the W3 contract, with no engine change
+- [ ] W5 Acting from Slack: approve or reject with a button. To be decided first: how the Slack user is proven to be the Abada user who approves
 
 ## Track — Business Entities (1.3.0)
 
