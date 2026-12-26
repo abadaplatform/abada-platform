@@ -191,6 +191,9 @@ Since 1.2 (V42) a `file` form field takes uploaded files; the full contract is
   rejected at deployment.
 - Entering the step forward sets `<step>_iteration` to 1; each return through
   the cycle adds 1, inside the same transaction as the advancement.
+- A return within the limit first removes the variables of `loop.clear`, for the
+  whole instance and in the same transaction. Parallel branches that read them
+  lose them too.
 - A return that would exceed the limit records a `LOOP_EXHAUSTED` history
   event. With `on_exhausted` the token continues there; without it the token
   stops in the `INCIDENT` state and an incident is opened

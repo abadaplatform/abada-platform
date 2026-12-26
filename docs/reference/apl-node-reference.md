@@ -89,7 +89,7 @@ All node types share these base fields:
 | `description` | string | no | What the step is for. Used as the name when `name` is left out. |
 | `next` | nodeId | depends | The id of the node that runs next. Required on linear nodes; forbidden on branching nodes (`condition`, `event-gateway`, and `parallel`/`inclusive` forks). |
 | `ui` | `{ x, y }` | no | Canvas layout hint (where Studio draws the node). Ignored by the engine. |
-| `loop` | `{ max_iterations, on_exhausted? }` | when a cycle returns here | Bound of the loop that returns to this node: it may run at most `max_iterations` (1–1000) times per pass; past that the token goes to `on_exhausted`, or an incident is opened. The current count is the variable `<id>_iteration`. Not allowed on `webhook` and `end`; see the APL specification §2.3. |
+| `loop` | `{ max_iterations, on_exhausted?, clear? }` | when a cycle returns here | Bound of the loop that returns to this node: it may run at most `max_iterations` (1–1000) times per pass; past that the token goes to `on_exhausted`, or an incident is opened. The current count is the variable `<id>_iteration`. `clear` lists the variables removed each time the loop returns here, so a form that asks for the next item opens empty. Not allowed on `webhook` and `end`; see the APL specification §2.3. |
 
 **Boundaries of wait steps.** `agent`, `engine-task` and `human-input` also
 accept `on_error` and `on_timeout: { after, then }`: the step leaves through

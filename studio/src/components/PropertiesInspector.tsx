@@ -7,6 +7,7 @@ import { analyzeLoops } from '@/lib/apl/loopAnalysis';
 import { issuesAt, nodeRelativePath } from '@/lib/apl/issues';
 import { kindOf, kindSpec } from '@/features/designer/nodes/nodeCatalog';
 import { NodeGlyph } from '@/features/designer/nodes/shapes';
+import { useFormVariables } from '@/lib/agentFiles';
 import { LoopEditor } from '@/components/inspector/RouteEditors';
 import { Field, FieldIssues, Section } from '@/components/inspector/InspectorKit';
 import { ReadOnlyFields, SectionScope } from '@/components/inspector/sectionScope';
@@ -117,6 +118,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   // The dialog belongs to the selected agent; selecting another node closes it.
   const dialogNodeId = dialog && selectedNode?.id === dialog.nodeId && selectedNode.type === 'agent' ? dialog.nodeId : null;
 
+  const formVariables = useFormVariables(projectId, selectedNode?.loop && selectedNode.humanConfig?.formKey);
+
   if (!selectedNode) {
     return (
       <aside className="z-10 flex h-full w-full min-w-0 flex-col overflow-y-auto border-l border-hairline bg-mocha"
@@ -211,7 +214,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               <Section id="loop" title="Repeat limit" icon={<Repeat2 className="h-3.5 w-3.5" />}
                 defaultOpen={!!selectedNode.loop || !!loopProblem} issues={issuesAt(issues, 'loop')}
                 summary="A step that a flow returns to needs a bound, so a loop can never run forever.">
-                <LoopEditor loop={selectedNode.loop} problem={loopProblem} nodes={nodes} excludeId={selectedNode.id}
+                <LoopEditor loop={selectedNode.loop} problem={loopProblem} nodes={nodes} excludeId={selectedNode.id} formVariables={formVariables}
                   onChange={(loop) => editorProps.commitWithRoutes({ ...selectedNode, loop })} />
               </Section>
             )}

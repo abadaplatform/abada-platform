@@ -42,6 +42,11 @@ times it may run:
 - A cycle whose target declares no `loop` is **refused at deployment**. A cycle
   cannot return to the start node, a parallel or an inclusive gateway.
 - Each parallel branch counts its own passes.
+- A form in a loop opens with the values of the previous pass, which suits a
+  correction. When each pass asks for another item (a second owner, a next
+  invoice line), list the form's variables in `clear` and it opens empty:
+  `loop: { max_iterations: 20, clear: [full_name, nationality] }`. In Studio,
+  **Open the form empty on each pass** fills that list.
 
 In Studio, a loop step shows `↻ 3`. A cycle without a usable limit turns the
 step red (`↻ !`) with the engine's message and an **Add loop bound** button in

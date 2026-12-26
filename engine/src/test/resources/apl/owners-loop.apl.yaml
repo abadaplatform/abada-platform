@@ -1,0 +1,32 @@
+# Collects several owners: each pass asks for another one, so its form opens empty.
+version: abada.io/v1
+metadata:
+  key: owners_loop
+  name: Owners loop
+flow:
+  entry: start
+  nodes:
+    - { id: start, type: webhook, next: enter }
+    - id: enter
+      type: human-input
+      assignees: [clerks]
+      loop:
+        max_iterations: 5
+        clear: [full_name, email, more]
+      next: another
+    - id: another
+      type: condition
+      rules:
+        - { if: "${more == true}", then: enter }
+        - { else: check }
+    - id: check
+      type: human-input
+      assignees: [clerks]
+      loop: { max_iterations: 3 }
+      next: decide
+    - id: decide
+      type: condition
+      rules:
+        - { if: "${correct == true}", then: done }
+        - { else: check }
+    - { id: done, type: end }

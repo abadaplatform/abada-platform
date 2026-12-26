@@ -170,6 +170,7 @@ step* — declares its bound:
   loop:
     max_iterations: 3        # required, 1–1000
     on_exhausted: escalate   # optional: where to go when the limit is reached
+    clear: [comment]         # optional: variables removed before each new pass
   next: review
 ```
 
@@ -189,6 +190,11 @@ step* — declares its bound:
   operator retries the incident (a fresh pass) or cancels the instance. `on_exhausted` must leave the loop: a target that can
   reach the loop step again is rejected, because re-entering it forward would
   restart the count.
+- A variable keeps its value from one pass to the next, so a form in a loop opens
+  with what was entered before. That suits a correction. When each pass asks for
+  another item, list the form's variables in `clear`: each return through the
+  cycle removes them, and the form opens empty. The first pass and an incident
+  retry remove nothing. `clear` cannot name `<id>_iteration`.
 - A `loop` on a node that no cycle returns to is a warning (it has no effect).
 - Waits inside a loop (user tasks, external tasks, message, signal and timer
   catches) are created afresh on every pass.

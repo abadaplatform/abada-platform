@@ -38,7 +38,8 @@ flow:
       name: Enter an owner
       assignees: [abada-task-user]
       formKey: owner
-      loop: { max_iterations: 20 }
+      # Each pass asks for another owner, so the form opens empty.
+      loop: { max_iterations: 20, clear: [full_name, nationality, another_owner] }
       next: create_owner
 
     # Signs the person now, and adds them to the list the company links at the end.

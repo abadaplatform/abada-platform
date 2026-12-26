@@ -34,6 +34,7 @@ import java.util.Arrays;
 import org.springframework.stereotype.Component;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1309,7 +1310,7 @@ public final class AplParser {
         return parsed;
     }
 
-    /** {@code loop: { max_iterations, on_exhausted }} on the node a cycle returns to. */
+    /** {@code loop: { max_iterations, on_exhausted, clear }} on the node a cycle returns to. */
     private static LoopMeta parseLoop(JsonNode node, String nodeId, String type, Map<String, JsonNode> nodesById) {
         if ("webhook".equals(type) || "end".equals(type)) {
             throw validation("loop", type + " node '" + nodeId + "' cannot be a loop step");
@@ -1329,7 +1330,23 @@ public final class AplParser {
             throw validation("loop", "node '" + nodeId + "' loop.on_exhausted target '" + onExhausted
                     + "' is not a declared node");
         }
-        return new LoopMeta(nodeId, max.asInt(), onExhausted);
+        Set<String> clear = new LinkedHashSet<>();
+        if (loop.hasNonNull("clear")) {
+            if (!loop.path("clear").isArray()) {
+                throw validation("loop", "node '" + nodeId + "' loop.clear must be a list of variable names");
+            }
+            for (JsonNode name : loop.path("clear")) {
+                if (!name.isTextual() || !name.asText().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                    throw validation("loop", "node '" + nodeId + "' loop.clear must hold variable names only");
+                }
+                if (name.asText().equals(iterationVariable(nodeId))) {
+                    throw validation("loop", "node '" + nodeId + "' loop.clear cannot name its own counter '"
+                            + name.asText() + "'");
+                }
+                clear.add(name.asText());
+            }
+        }
+        return new LoopMeta(nodeId, max.asInt(), onExhausted, List.copyOf(clear));
     }
 
     private AgentWorkDescriptor parseAgentWork(JsonNode node, String nodeId, String nodePointer,

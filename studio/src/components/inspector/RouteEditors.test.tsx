@@ -79,4 +79,22 @@ describe('loop editor', () => {
     type(byLabel<HTMLSelectElement>(bounded, 'When the limit is reached'), 'done');
     expect(onChange).toHaveBeenLastCalledWith({ maxIterations: 3, onExhausted: 'done' });
   });
+
+  it('empties variables before each pass, typed or taken from the form', () => {
+    const onChange = vi.fn();
+    const editor = render(<LoopEditor loop={{ maxIterations: 3, clear: ['full_name'] }} nodes={nodes} excludeId="draft"
+      formVariables={['full_name', 'nationality']} onChange={onChange} />);
+    const input = byLabel<HTMLInputElement>(editor, 'Variables to empty before each new pass');
+    expect(input.value).toBe('full_name');
+    click(buttons(editor).find((button) => button.textContent?.includes('Open the form empty'))!);
+    expect(onChange).toHaveBeenLastCalledWith({ maxIterations: 3, clear: ['full_name', 'nationality'] });
+    onChange.mockClear();
+    type(input, 'full name, 2nd');
+    blur(input);
+    expect(editor.textContent).toContain('"2nd" is not a variable name');
+    expect(onChange).not.toHaveBeenCalled();
+    type(input, '');
+    blur(input);
+    expect(onChange).toHaveBeenLastCalledWith({ maxIterations: 3 });
+  });
 });

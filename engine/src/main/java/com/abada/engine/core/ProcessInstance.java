@@ -625,6 +625,7 @@ public class ProcessInstance {
             }
             return false;
         }
+        if (iteration > 1) loop.clear().forEach(variables::remove);
         variables.put(variable, iteration);
         token.setLoopCount(loop.headerId(), iteration);
         return true;

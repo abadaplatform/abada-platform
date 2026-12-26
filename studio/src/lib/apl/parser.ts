@@ -451,7 +451,8 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
       });
     }
     if ('loop' in aplNode && aplNode.loop) {
-      wNode.loop = { maxIterations: aplNode.loop.max_iterations, onExhausted: aplNode.loop.on_exhausted };
+      wNode.loop = { maxIterations: aplNode.loop.max_iterations, onExhausted: aplNode.loop.on_exhausted,
+        ...(aplNode.loop.clear?.length ? { clear: aplNode.loop.clear } : {}) };
     }
     // Routes (boundaries, outcomes, loop exhaustion) are drawn after the normal
     // successor, derived from the node config exactly as editing derives them.
@@ -778,6 +779,7 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
       target.loop = {
         max_iterations: source.loop.maxIterations,
         ...(source.loop.onExhausted ? { on_exhausted: source.loop.onExhausted } : {}),
+        ...(source.loop.clear?.length ? { clear: source.loop.clear } : {}),
       };
     }
     Object.entries(source.aplExtras ?? {}).forEach(([key, value]) => {

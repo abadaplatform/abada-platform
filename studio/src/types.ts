@@ -254,6 +254,8 @@ export interface LoopConfig {
   maxIterations: number;
   /** Where the token goes when the limit is reached; without it the engine opens an incident. */
   onExhausted?: string;
+  /** Variables removed each time the loop returns to the step, so its form opens empty. */
+  clear?: string[];
 }
 
 export interface WorkflowEdge {

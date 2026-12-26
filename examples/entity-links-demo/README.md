@@ -23,8 +23,8 @@ agent, no model key and no external worker.
 
 **Register a company.** Start **Company registration demo**. In **Task Inbox**,
 describe the company, then enter an owner with **The company has another owner**
-ticked, and a second one with it unticked. The second form opens with the values of
-the first owner: replace them. The process signs `PER-000001`, `PER-000002`, then
+ticked, and a second one with it unticked. The second form opens
+empty (`loop.clear`). The process signs `PER-000001`, `PER-000002`, then
 `CO-000001`, which links both.
 
 **Sign a licence.** Start **Business licence demo**, complete **Ask for a
