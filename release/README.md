@@ -7,7 +7,7 @@ profile you need, then run the preflight before starting containers.
 Release images support `linux/amd64` and `linux/arm64`. The original immutable
 `1.0.0-rc.1` images contain only `linux/amd64`; the current launcher detects
 that exact release on an ARM64 Docker host, prints a notice, and enables
-Docker's compatibility mode. `1.2.0` is the current release; RC.3 was the first
+Docker's compatibility mode. `1.2.1` is the current release; RC.3 was the first
 whose manifests are required to contain both native platforms.
 
 Development:
@@ -80,3 +80,13 @@ public `https://install.abadaplatform.com/latest` pointer; set
 profile, they only install the bundle and create `.env.prod`; operators must
 edit it, run `doctor prod`, and issue the explicit `up prod` command printed
 by the script.
+
+### Image registry
+
+Releases up to and including 1.2.0 published their images under
+`ghcr.io/bashizip`; those images stay available for existing installations.
+1.2.0 is also under `ghcr.io/abadaplatform` (same digests), where every later
+release is published. The installer and the
+release bundles set the right registry. A production installation that keeps
+its own `.env.prod` must change `ABADA_REGISTRY` to `ghcr.io/abadaplatform`
+when it moves `ABADA_VERSION` past 1.2.0 (it can do so already on 1.2.0).

@@ -142,11 +142,12 @@ and `GET /v1/ai-providers/status` reports `insightFallback: true` with the
 | `GET /v1/model-prices/effective?model=...` | any signed-in user | Price in effect per model and its source |
 | `GET /v1/model-prices/catalog` | any signed-in user | Public catalog state |
 | `POST /v1/model-prices/catalog/refresh` | `insight:configure` or admin | Read the public catalog now |
-| `GET /v1/workers/me/ai-credentials` | worker principals registered for `abada:agent` only | Resolved keys for the agent worker |
+| `GET /v1/workers/me/ai-credentials` | worker accounts declared for `abada:agent` only | Resolved keys for the agent worker |
 | `GET/PUT /v1/insight/config/ai`, `GET /v1/insight/config/llm` | as before | rc.7 compatibility views of the Insight provider |
 
 The credentials endpoint is the only API that returns plaintext keys. It
-excludes human administrators, requires the `abada:agent` capability,
+excludes human administrators, requires an account declared in
+`ABADA_FIRST_PARTY_AGENT_USERNAME` and registered for `abada:agent`,
 answers with `Cache-Control: no-store`, and logs only provider ids and a
 revision hash. The worker caches the answer for
 `ABADA_AGENT_CREDENTIALS_TTL_MS` (default 60 s) and refetches after a 401/403

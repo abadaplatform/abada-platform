@@ -56,7 +56,7 @@ services:
       start_period: 10s
 
   abada-engine:
-    image: ${ABADA_ENGINE_IMAGE:-ghcr.io/bashizip/abada-engine:1.2.0}
+    image: ${ABADA_ENGINE_IMAGE:-ghcr.io/abadaplatform/abada-engine:1.2.1}
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "5601"
@@ -103,6 +103,9 @@ services:
       ABADA_PRICE_CATALOG_ENABLED: ${ABADA_PRICE_CATALOG_ENABLED:-true}
       ABADA_PRICE_CATALOG_URL: ${ABADA_PRICE_CATALOG_URL:-https://openrouter.ai/api/v1/models}
       ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+      # Accounts allowed to serve the reserved abada: topics and read the AI provider keys
+      # (comma-separated). Follows the agent worker's client unless set.
+      ABADA_FIRST_PARTY_AGENT_USERNAME: ${ABADA_FIRST_PARTY_AGENT_USERNAME:-service-account-${ABADA_AGENT_OIDC_CLIENT_ID:-abada-agent-worker}}
       ABADA_SCRIPTS_ENABLED: ${ABADA_SCRIPTS_ENABLED:-false}
       ABADA_DELEGATES_ALLOWED_CLASSES: ${ABADA_DELEGATES_ALLOWED_CLASSES:-}
       ABADA_KEYCLOAK_URL: ${ABADA_KEYCLOAK_URL:-http://keycloak.localhost}
@@ -142,7 +145,7 @@ services:
       start_period: 30s
 
   abada-studio:
-    image: ${ABADA_STUDIO_IMAGE:-ghcr.io/bashizip/abada-studio:1.2.0}
+    image: ${ABADA_STUDIO_IMAGE:-ghcr.io/abadaplatform/abada-studio:1.2.1}
     environment:
       ABADA_API_URL: ${ABADA_API_URL:-http://api.localhost/api}
       ABADA_OIDC_URL: ${ABADA_OIDC_URL:-http://keycloak.localhost}
@@ -212,7 +215,7 @@ services:
         condition: service_healthy
 
   abada-docs:
-    image: ${ABADA_DOCS_IMAGE:-ghcr.io/bashizip/abada-docs:1.2.0}
+    image: ${ABADA_DOCS_IMAGE:-ghcr.io/abadaplatform/abada-docs:1.2.1}
     networks:
       - edge
     restart: unless-stopped

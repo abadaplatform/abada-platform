@@ -23,6 +23,8 @@ services:
 
   abada-engine:
     environment:
+      # The agent worker below always uses this client.
+      ABADA_FIRST_PARTY_AGENT_USERNAME: service-account-abada-agent-worker
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the server environment file}
       ABADA_FILES_ACCESS_KEY: ${ABADA_FILES_ACCESS_KEY:?Set ABADA_FILES_ACCESS_KEY in the server environment file}
       ABADA_FILES_SECRET_KEY: ${ABADA_FILES_SECRET_KEY:?Set ABADA_FILES_SECRET_KEY in the server environment file}

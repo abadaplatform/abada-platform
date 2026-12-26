@@ -154,6 +154,11 @@ Secured engines authenticate the worker with OIDC client credentials (or a
 short-lived engine token). A global fetch is rejected when the calling
 principal holds no capability for a requested topic.
 
+Topics starting with `abada:` are reserved. Only the accounts the operator
+declares in `ABADA_FIRST_PARTY_AGENT_USERNAME` (comma-separated, default
+`service-account-abada-agent-worker`) may register for `abada:agent`, poll it
+without a project, or read the AI provider keys; any other worker gets a 403.
+
 ## Model routing and allow-lists
 
 The sidecar routes each task by requested model name: `gemini`/`google/`
@@ -187,8 +192,8 @@ remain optional diagnostics and are never authoritative for correctness.
   `PostgresEvidenceAndCostTest` (limits, evidence and cost).
 - Worker evidence: `AgentLoopTest` and `AgentToolLoopEndToEndTest` against a
   stub model and a stub MCP server.
-- Contract: [agent worker reference](https://github.com/bashizip/abada-platform/blob/dev/docs/reference/agent-worker.md),
-  [external-worker protocol v1](https://github.com/bashizip/abada-platform/blob/dev/docs/reference/external-worker-protocol-v1.md)
+- Contract: [agent worker reference](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/agent-worker.md),
+  [external-worker protocol v1](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/external-worker-protocol-v1.md)
 - User guide: [Agent nodes and the Agent Worker](/user/agent-worker/)
 - Walkthroughs: [a CRM call, approvals, delegation, concurrency and a
   third-party worker, step by step](/walkthroughs/)

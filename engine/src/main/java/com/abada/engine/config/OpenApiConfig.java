@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OpenApiConfig {
 
-        @Value("${spring.application.version:1.2.0}")
+        @Value("${spring.application.version:1.2.1}")
         private String appVersion;
 
         @Value("${spring.application.name:Abada Engine}")
@@ -51,7 +51,7 @@ public class OpenApiConfig {
                                                 .version(appVersion)
                                                 .contact(new Contact()
                                                                 .name("Abada Platform")
-                                                                .url("https://github.com/bashizip/abada-platform"))
+                                                                .url("https://github.com/abadaplatform/abada-platform"))
                                                 .license(new License()
                                                                 .name("AGPL-3.0-only")
                                                                 .url("https://www.gnu.org/licenses/agpl-3.0.html")));

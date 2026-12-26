@@ -62,8 +62,8 @@ public class WorkerController {
 
     /**
      * AI provider credentials for the first-party agent worker, resolved with
-     * Studio settings over environment. Only a worker principal registered for
-     * {@code abada:agent} may read them (the security chain also excludes human
+     * Studio settings over environment. Only a worker account the operator declared
+     * for {@code abada:agent} may read them (the security chain also excludes human
      * administrators); the response is never cached and only provider ids and
      * the revision are logged.
      */

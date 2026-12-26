@@ -95,16 +95,23 @@ class SecurityAuthorizationContractTest {
             case "controller" -> "process:control process:read";
             case "tasks" -> "task:read task:write process:read";
             case "operator" -> "operations:read operations:write process:read";
-            case "worker" -> "worker:execute";
+            case "worker", "agent-worker" -> "worker:execute";
             case "insight-reader" -> "insight:read";
             case "insight-reviewer" -> "insight:read insight:review";
             case "insight-admin" -> "insight:read insight:review insight:configure";
             default -> "";
         };
         var builder = Jwt.withTokenValue(token).header("alg", "RS256")
-                .subject("worker".equals(token) ? "worker-1" : "user-1")
-                .claim("preferred_username", "worker".equals(token)
-                        ? "service-account-test-worker" : "alice")
+                .subject(switch (token) {
+                    case "worker" -> "worker-1";
+                    case "agent-worker" -> "agent-worker-1";
+                    default -> "user-1";
+                })
+                .claim("preferred_username", switch (token) {
+                    case "worker" -> "service-account-test-worker";
+                    case "agent-worker" -> "service-account-abada-agent-worker";
+                    default -> "alice";
+                })
                 .claim("groups", "admin".equals(token) ? List.of("abada-admin") : List.of("customers"))
                 .claim("scope", scope)
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300));
@@ -289,10 +296,10 @@ class SecurityAuthorizationContractTest {
         seedProvider();
         mvc.perform(put("/v1/workers/me").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"topics\":[\"abada:agent\"],\"models\":[]}")
-                        .header("Authorization", "Bearer worker"))
+                        .header("Authorization", "Bearer agent-worker"))
                 .andExpect(status().isOk());
 
-        mvc.perform(get("/v1/workers/me/ai-credentials").header("Authorization", "Bearer worker"))
+        mvc.perform(get("/v1/workers/me/ai-credentials").header("Authorization", "Bearer agent-worker"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.revision").isString())
@@ -303,6 +310,35 @@ class SecurityAuthorizationContractTest {
 
         assertThat(output.getAll()).contains("ai_credentials_issued providers=gemini")
                 .doesNotContain(PROVIDER_KEY);
+    }
+
+    @Test
+    void aWorkerTheOperatorDidNotDeclareCannotTakeAReservedTopic() throws Exception {
+        String fetch = "{\"workerId\":\"w\",\"topics\":[\"abada:agent\"],\"lockDuration\":1000}";
+        for (String topics : List.of("\"abada:agent\"", "\"global-topic\",\" abada:agent \"", "\"ABADA:future\"")) {
+            assertForbidden(put("/v1/workers/me").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"topics\":[" + topics + "],\"models\":[]}"), "worker");
+        }
+        assertForbidden(get("/v1/workers/me/ai-credentials"), "worker");
+        assertForbidden(post("/v1/external-tasks/fetch-and-lock").contentType(MediaType.APPLICATION_JSON)
+                .content(fetch), "worker");
+
+        // Registered by an engine that did not reserve the topic yet: the stored row opens nothing.
+        String workerId = principals.findByIssuerAndSubjectId("oidc", "worker-1").orElseThrow().getId();
+        var stale = new com.abada.engine.persistence.entity.WorkerCapabilityEntity();
+        stale.setPrincipalId(workerId);
+        stale.setTopic("abada:agent");
+        stale.setModels("");
+        stale.setCreatedAt(Instant.now());
+        stale.setCreatedBy("service-account-test-worker");
+        stale = workerCapabilities.save(stale);
+        try {
+            assertForbidden(get("/v1/workers/me/ai-credentials"), "worker");
+            assertForbidden(post("/v1/external-tasks/fetch-and-lock").contentType(MediaType.APPLICATION_JSON)
+                    .content(fetch), "worker");
+        } finally {
+            workerCapabilities.delete(stale);
+        }
     }
 
     @Test

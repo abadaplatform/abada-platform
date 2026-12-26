@@ -1,7 +1,7 @@
 {
   "name": "abada-studio",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -47,6 +47,7 @@
     "vitest": "^5.1.0"
   },
   "overrides": {
-    "nanoid": "3.3.18"
+    "nanoid": "3.3.18",
+    "parse5": "8.1.1"
   }
 }
