@@ -49,6 +49,10 @@ export function withoutUntouched(submitted: Record<string, unknown>,
       : !(name in form.prefilled) || !same(form.prefilled[name], value))));
 }
 
+/** True when the engine refuses this person the task itself: they could never approve it. */
+export const cannotTake = (task: TaskEntityChangeDTO | null): boolean => (
+  !!task?.refusal && task.refusal !== 'NOT_READY');
+
 /** Why the person at a task cannot approve the change, in the second person; null when they can. */
 export function refusalMessage(task: TaskEntityChangeDTO): string | null {
   switch (task.refusal) {

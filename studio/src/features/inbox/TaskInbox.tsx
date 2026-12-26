@@ -14,7 +14,7 @@ import {
 import { EngineAPI, EngineUserTaskDTO, FormRejectedError, TaskEntityChangeDTO } from '@/api/engine';
 import { decisionError, decisionPayload, humanize, TaskOutcome } from './decision';
 import { ToolApprovalCard } from './ToolApprovalCard';
-import { ChangeForm, prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
+import { cannotTake, ChangeForm, prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
 import { EntityChangeCard } from '@/features/operations/EntityChangeCard';
 import { EntityLinksProvider } from '@/features/operations/EntityLink';
 import { FormFiles, FormFilesContext } from './fileFieldModel';
@@ -208,6 +208,7 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
   const outcomes = selectedTask?.outcomes ?? [];
   const refusal = entityChange && refusalMessage(entityChange);
   // A form may still correct a change that is not ready; nothing on this page can change who is asking.
+  const claimRefused = selectedTask?.status === 'AVAILABLE' && cannotTake(entityChange);
   const cannotApprove = !!refusal && !(entityChange?.refusal === 'NOT_READY' && schema);
 
   const sortedTasks = useMemo(
@@ -334,7 +335,8 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                     <button
                       data-cuelume-tap
                       onClick={handleClaim}
-                      disabled={actionLoading}
+                      disabled={actionLoading || claimRefused}
+                      title={claimRefused ? refusal ?? undefined : undefined}
                       className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-[#2A9D8F] hover:bg-[#34bdae] text-[#1A1614] disabled:opacity-40 transition-all"
                     >
                       <User className="w-3.5 h-3.5" />
@@ -380,6 +382,10 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                   )}
                 </div>
               </div>
+
+              {claimRefused && (
+                <p role="status" className="rounded-control border border-saffron/40 px-3 py-2 text-xs text-saffron">{refusal}</p>
+              )}
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <InfoTile label="Assignee" value={selectedTask.assignee || 'Unassigned'} />
@@ -483,7 +489,7 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                     className="w-full bg-[#1A1614] border border-[#3A322E] rounded-xl px-3 py-2 text-xs text-[#EAE3D9] focus:outline-none focus:border-[#E76F51] disabled:opacity-50"
                   />
                   {commentError && <p className="text-[11px] text-[#E76F51]">{commentError}</p>}
-                  {refusal && (
+                  {refusal && !claimRefused && (
                     <p role="status" className="rounded-control border border-saffron/40 px-3 py-2 text-xs text-saffron">{refusal}</p>
                   )}
                   <div className="flex flex-wrap gap-3">

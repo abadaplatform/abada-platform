@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { changeField, entityChange } from '@/test/entityChange';
-import { prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
+import { cannotTake, prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
 import { FormSchema, submittedValues, validateForm } from './formSchema';
 
 const schema = {
@@ -59,5 +59,15 @@ describe('form of an entity change', () => {
     expect(refusalMessage({ ...task, refusal: 'AUTHOR' })).toContain('You set some of these values');
     expect(refusalMessage({ ...task, refusal: 'ALREADY_APPROVED' })).toContain('2 different people');
     expect(refusalMessage({ ...task, refusal: 'NOT_READY' })).toBe('the reason is missing');
+  });
+
+  it('keeps the task from a person who could never approve it, not from one who can send it back', () => {
+    const task = { change: change(), approveOutcome: 'approve', message: null };
+    for (const refusal of ['REQUESTER', 'AUTHOR', 'ALREADY_APPROVED'] as const) {
+      expect(cannotTake({ ...task, refusal })).toBe(true);
+    }
+    expect(cannotTake({ ...task, refusal: 'NOT_READY' })).toBe(false);
+    expect(cannotTake({ ...task, refusal: null })).toBe(false);
+    expect(cannotTake(null)).toBe(false);
   });
 });

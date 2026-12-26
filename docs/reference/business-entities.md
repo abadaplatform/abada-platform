@@ -397,6 +397,11 @@ value ends up as it was, there is nothing to change.
   the reason, and the approvals given.
 - With `four_eyes` (the default), the person who started the change and anyone
   who set its values cannot approve it. The same person never counts twice.
+- Someone who cannot approve cannot take the approving task either: a claim, or
+  a decision without a claim, is refused with the reason, and the task stays
+  free for the others. So the person who asked for the change cannot reject it
+  at that step; they ask a reviewer to, or an operator cancels the instance. A
+  change that is only not ready yet can be taken, to send it back.
 - An approval holds for the exact values and reason. If either changes later,
   the approvals given before no longer count.
 - Studio sends back the `digest` of what the reviewer saw. The decision is
@@ -464,7 +469,7 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 | `POST /v1/projects/{projectId}/entities/{entityId}/change-requests` | Body `{ process, variables? }`. Starts that process on the entity (OPERATOR) and returns `{ changeRequestId, processInstanceId }`. `409` when a change is in progress, `422` for a process that cannot change it. |
 | `GET /v1/projects/{projectId}/entities/{entityId}/change-requests` | Its change requests, newest first. |
 | `GET /v1/projects/{projectId}/entities/{entityId}/change-requests/{requestId}` | One request: status, reason, fields before and after, approvals, `digest`. |
-| `GET /v1/projects/{projectId}/tasks/{taskId}/entity-change` | The change as the caller of the task sees it: `{ change, approveOutcome, refusal, message }`. `refusal` is why this person cannot approve now (`REQUESTER`, `AUTHOR`, `ALREADY_APPROVED`, `NOT_READY`), or null. |
+| `GET /v1/projects/{projectId}/tasks/{taskId}/entity-change` | The change as the caller of the task sees it: `{ change, approveOutcome, refusal, message }`. `refusal` is why this person cannot approve now (`REQUESTER`, `AUTHOR`, `ALREADY_APPROVED`, `NOT_READY`), or null. All but `NOT_READY` also refuse the claim. |
 | `POST /v1/projects/{projectId}/tasks/{taskId}/decision` | Accepts `entityChange`, the `digest` the reviewer saw. |
 | `GET /v1/projects/{projectId}/entities/{entityId}/verify` | `{ valid, headVersion, versions[{version, contentIntact, chainIntact, signatureValid, keyId}], problems[] }`, recomputed from what is stored. |
 | `GET /v1/projects/{projectId}/entities/signing-keys` | Public keys (X.509 SubjectPublicKeyInfo DER, base64), status and dates. |
@@ -546,7 +551,7 @@ problem it finds.
 it. **Propose a change** offers the processes that can change this entity, with
 the fields each one can touch. The first task is then in the **Task Inbox**: its
 form is prefilled, and the approving task compares the values. A person who
-cannot approve sees why, and the button is disabled. After a change, the entity
+cannot approve sees why, and **Claim** is disabled. After a change, the entity
 shows what changed since the previous version, the reason and who approved, and
 **Version** shows any earlier version. The **Entity** tab of the change
 instance shows the same request.

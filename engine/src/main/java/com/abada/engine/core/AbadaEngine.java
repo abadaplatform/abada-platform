@@ -566,6 +566,9 @@ public class AbadaEngine {
         String principalId = IdentityContext.get().map(Identity::principalId).orElse(null);
         List<String> effective = taskGroupResolver.effectiveGroups(
                 instance.getProjectId(), principalId, groups);
+        if (com.abada.engine.entity.EntityChangeService.changes(instance)) {
+            entityChanges.requireMayTake(instance, task.getTaskDefinitionKey(), user);
+        }
         taskManager.claimTask(task, user, effective);
         persistTask(task);
         historyService.record("TASK_CLAIMED", instance,
@@ -635,6 +638,11 @@ public class AbadaEngine {
         taskManager.checkCanComplete(currentTask, user, effective);
 
         String activityId = currentTask.getTaskDefinitionKey();
+        // Finishing a task nobody holds takes it, so the rule of a claim applies.
+        if (currentTask.getStatus() == com.abada.engine.core.model.TaskStatus.AVAILABLE
+                && com.abada.engine.entity.EntityChangeService.changes(instance)) {
+            entityChanges.requireMayTake(instance, activityId, user);
+        }
         TaskMeta meta = instance.getDefinition().getUserTask(activityId);
         List<com.abada.engine.core.model.OutcomeMeta> outcomes = meta == null ? List.of() : meta.getOutcomes();
         List<String> names = outcomes.stream().map(com.abada.engine.core.model.OutcomeMeta::name).toList();
