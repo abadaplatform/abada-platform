@@ -249,8 +249,8 @@ flow:
   [process files](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/process-files.md).
 - **Entity types.** An entity type says which fields a business entity has
   (a customer file, a loan request), how it is numbered, and which processes
-  may change it. In the **Project** panel, point at `resources` and choose
-  **New entity type**: click or drag field types, mark personal data as `pii`,
+  may change it. In the **Project** panel, point at `resources`, click **+** and
+  choose **Entity type**: click or drag field types, mark personal data as `pii`,
   build the business key from fields, text and a running number, and tick the
   fields each change process may touch. The YAML is written beside it as you
   go, and you can edit either side. **Preview** shows what a sealed entity
@@ -265,6 +265,13 @@ flow:
   Deploying it reports a form that contradicts the entity type and a required
   entity field that nothing fills. Details:
   [linked forms](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/business-entities.md#fields-filled-by-a-form).
+- **Tool servers and other files.** The same **+** on `resources` creates a
+  **Tool server (MCP)** from a form (its address, and for each tool whether
+  agents may call it freely or a person approves first) with the YAML beside
+  it, or a **Text file** (JSON, YAML, Markdown, CSV) that you write in Studio.
+  On `media`, `agents` and `tests`, **+** opens a new text file. To bring in a
+  file you already have, use **Import file** next to **+**. Opening a tool
+  server edits it in the same form; other text files have an **Edit** button.
 - **Project folder (export and import).** The **Project** panel header
   exports the project as a ZIP of plain files (processes as `*.apl.yaml`,
   forms as `forms/<formKey>.json`, Entity Types as `*.entity.yaml`, other

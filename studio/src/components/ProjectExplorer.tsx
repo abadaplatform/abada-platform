@@ -15,6 +15,10 @@ import { FormSchema } from '@/features/inbox/formSchema';
 import { b64of, emptyFormSchema, formResourceOf } from '@/lib/forms/formResource';
 import { EntityTypeEditor } from '@/features/designer/entity/EntityTypeEditor';
 import { entityTypeFileName, newEntityTypeSource } from '@/lib/entity/entityTypeModel';
+import { TextFileEditor } from '@/features/designer/resource/TextFileEditor';
+import { ToolServerEditor } from '@/features/designer/resource/ToolServerEditor';
+import { isTextType, textTypeOf } from '@/lib/resources/textFile';
+import { newToolServerSource, toolServerFileName } from '@/lib/resources/toolServerModel';
 import { JsonViewer } from '@/components/json/JsonViewer';
 import { ProjectArchiveControls } from '@/components/ProjectArchiveControls';
 
@@ -49,6 +53,15 @@ const domainOf = (path: string): FolderDomain => {
   if (root === 'forms') return 'forms';
   return 'other';
 };
+
+/** What "New" can design in a folder. Any other file is imported. */
+type NewKind = 'ENTITY_TYPE' | 'TOOL_SERVER' | 'TEXT';
+
+const NEW_KINDS: { kind: NewKind; label: string; description: string; icon: typeof Database; tone: string }[] = [
+  { kind: 'ENTITY_TYPE', label: 'Entity type', description: 'The fields, numbering and change rules of a business entity', icon: Database, tone: 'text-mineral-teal' },
+  { kind: 'TOOL_SERVER', label: 'Tool server (MCP)', description: 'The tools agents may use, and who approves their calls', icon: Wrench, tone: 'text-saffron' },
+  { kind: 'TEXT', label: 'Text file', description: 'JSON, YAML, Markdown, CSV or plain text', icon: FileText, tone: 'text-amethyst' },
+];
 
 interface MoveTarget {
   kind: RowKind;
@@ -116,8 +129,10 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
   const [preview, setPreview] = useState<ProjectResourceContent | null>(null);
   /** Folder a blank form is being designed for; the file is created on first save. */
   const [newFormIn, setNewFormIn] = useState<{ folderId: string; path: string } | null>(null);
-  /** Folder a new Entity Type is being designed for; the file is created when it is saved. */
-  const [newEntityTypeIn, setNewEntityTypeIn] = useState<{ folderId: string; path: string } | null>(null);
+  /** Folder a resource is being created in: `kind` once chosen; the file is created when it is saved. */
+  const [creatingIn, setCreatingIn] = useState<{ node: ProjectTreeNode; kind?: NewKind } | null>(null);
+  /** The previewed text file is open in the editor. */
+  const [editingText, setEditingText] = useState(false);
   const [busy, setBusy] = useState(false);
   const initializedProject = useRef<string | null>(null);
 
@@ -405,17 +420,19 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
               </>
             ) : (
               <>
-                {topRootOf(node.path) === 'resources' && (
-                  <button title="New entity type" aria-label="New entity type" disabled={busy}
-                    onClick={(event) => { event.stopPropagation(); setNewEntityTypeIn({ folderId: node.id, path: node.path }); }}
-                    className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
-                    <Database className="w-3 h-3" />
-                  </button>
-                )}
-                <button title="New file" disabled={busy}
-                  onClick={(event) => { event.stopPropagation(); openImport(node); }}
+                <button title="New resource" aria-label={`New resource in ${node.path}`} disabled={busy}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    // Only resources/ holds several kinds; elsewhere there is nothing to choose.
+                    setCreatingIn({ node, kind: topRootOf(node.path) === 'resources' ? undefined : 'TEXT' });
+                  }}
                   className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
                   <Plus className="w-3 h-3" />
+                </button>
+                <button title="Import file" aria-label={`Import file into ${node.path}`} disabled={busy}
+                  onClick={(event) => { event.stopPropagation(); openImport(node); }}
+                  className="p-1 rounded hover:bg-charcoal text-sand hover:text-mineral-teal">
+                  <FileUp className="w-3 h-3" />
                 </button>
               </>
             )}
@@ -632,22 +649,71 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
     );
   };
 
-  const renderNewEntityType = (): React.ReactElement | null => {
-    if (!newEntityTypeIn) return null;
-    const { folderId, path } = newEntityTypeIn;
+  /** Creates a file designed here. A rejection goes to the editor, which stays open and shows it. */
+  const createDesigned = async (folderId: string, name: string, kind: ResourceKind, contentType: string, source: string): Promise<void> => {
+    await ProjectAPI.createResource(projectId, name, kind, contentType, b64of(source), folderId);
+    setCreatingIn(null);
+    await refetch();
+    setExpanded((current) => new Set(current).add(folderId));
+  };
+
+  const saveDesigned = async (resource: ProjectResourceContent, contentType: string, source: string): Promise<void> => {
+    await ProjectAPI.replaceResource(projectId, resource.id, contentType, b64of(source), resource.revision);
+    setPreview(null);
+    setEditingText(false);
+    await refetch();
+  };
+
+  const renderCreating = (): React.ReactElement | null => {
+    if (!creatingIn) return null;
+    const { node, kind } = creatingIn;
+    const close = () => setCreatingIn(null);
+    if (kind === 'ENTITY_TYPE') {
+      return (
+        <EntityTypeEditor projectId={projectId} initialSource={newEntityTypeSource()} location={`new entity type in ${node.path}/`} onClose={close}
+          onSave={(source, key) => createDesigned(node.id, entityTypeFileName(key), 'ENTITY_TYPE', 'application/yaml', source)} />
+      );
+    }
+    if (kind === 'TOOL_SERVER') {
+      return (
+        <ToolServerEditor initialSource={newToolServerSource()} location={`new tool server in ${node.path}/`} onClose={close}
+          onSave={(source, name) => createDesigned(node.id, toolServerFileName(name), 'TOOL_SERVER', 'application/yaml', source)} />
+      );
+    }
+    if (kind === 'TEXT') {
+      return (
+        <TextFileEditor location={`new file in ${node.path}/`} onClose={close}
+          onSave={(file) => createDesigned(node.id, file.name, 'RESOURCE', file.contentType, file.source)} />
+      );
+    }
     return (
-      <EntityTypeEditor
-        projectId={projectId}
-        initialSource={newEntityTypeSource()}
-        location={`new entity type in ${path}/`}
-        onClose={() => setNewEntityTypeIn(null)}
-        onSave={async (source, key) => {
-          await ProjectAPI.createResource(projectId, entityTypeFileName(key), 'ENTITY_TYPE', 'application/yaml', b64of(source), folderId);
-          setNewEntityTypeIn(null);
-          await refetch();
-          setExpanded((current) => new Set(current).add(folderId));
-        }}
-      />
+      <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={close}
+        onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
+        <div role="dialog" aria-modal="true" aria-label={`New resource in ${node.path}/`} onClick={(event) => event.stopPropagation()}
+          className="bg-mocha border border-hairline rounded-2xl w-full max-w-md p-5 shadow-warm-lg space-y-3">
+          <div className="flex items-center justify-between border-b border-hairline pb-3">
+            <h2 className="font-bold text-sm text-linen">New resource in {node.path}/</h2>
+            <button aria-label="Close" onClick={close} className="text-sand hover:text-linen"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="grid gap-2">
+            {NEW_KINDS.map(({ kind: option, label, description, icon: Icon, tone }, index) => (
+              <button key={option} type="button" autoFocus={index === 0} aria-label={`New ${label}`}
+                onClick={() => setCreatingIn({ node, kind: option })}
+                className="flex items-center gap-3 rounded-xl border border-hairline bg-charcoal px-3 py-2.5 text-left hover:border-mineral-teal focus:border-mineral-teal focus:outline-none">
+                <Icon className={`w-5 h-5 shrink-0 ${tone}`} />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-linen">{label}</span>
+                  <span className="block text-[11px] text-sand">{description}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => { close(); openImport(node); }}
+            className="flex items-center gap-1.5 text-[11px] text-sand hover:text-linen">
+            <FileUp className="w-3.5 h-3.5" /> Import an existing file instead
+          </button>
+        </div>
+      </div>
     );
   };
 
@@ -663,12 +729,23 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
           initialSource={base64ToText(preview.contentBase64)}
           location={preview.name}
           onClose={() => setPreview(null)}
-          onSave={async (source) => {
-            await ProjectAPI.replaceResource(projectId, preview.id, 'application/yaml', b64of(source), preview.revision);
-            setPreview(null);
-            await refetch();
-          }}
+          onSave={(source) => saveDesigned(preview, 'application/yaml', source)}
         />
+      );
+    }
+
+    if (preview.kind === 'TOOL_SERVER' && !readOnly) {
+      return (
+        <ToolServerEditor key={preview.id} initialSource={base64ToText(preview.contentBase64)} location={preview.name}
+          onClose={() => setPreview(null)} onSave={(source) => saveDesigned(preview, 'application/yaml', source)} />
+      );
+    }
+
+    if (editingText && !readOnly) {
+      return (
+        <TextFileEditor key={preview.id} location="" onClose={() => setEditingText(false)}
+          file={{ name: preview.name, contentType: preview.contentType, source: base64ToText(preview.contentBase64) }}
+          onSave={(file) => saveDesigned(preview, file.contentType, file.source)} />
       );
     }
 
@@ -704,9 +781,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
       );
     }
 
-    const isText = !preview.contentType || preview.contentType.startsWith('text/') ||
-      preview.contentType.includes('json') || preview.contentType.includes('yaml') ||
-      preview.contentType.includes('xml') || preview.contentType.includes('csv');
+    const isText = isTextType(preview.contentType);
     const previewJson = preview.contentType?.includes('json') ? parseJson(base64ToText(preview.contentBase64)) : undefined;
     return (
       <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
@@ -752,6 +827,13 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
                 }} />
             </label>}
             <div className="flex gap-2">
+              {isText && !readOnly && (
+                <button onClick={() => setEditingText(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline">
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit
+                </button>
+              )}
               <button onClick={() => downloadPreview(preview)}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-charcoal hover:bg-mocha-hover text-sand border border-hairline">
                 <Download className="w-3.5 h-3.5" />
@@ -846,8 +928,9 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
                     setNewResource((current) => current ? {
                       ...current,
                       name: current.name.trim() || file.name,
-                      contentType: current.contentType === 'application/json' && !file.type
-                        ? 'application/json' : (current.contentType || file.type || 'application/octet-stream'),
+                      // The untouched default gives way to what the file is; a type someone chose stays.
+                      contentType: current.contentType && current.contentType !== 'application/octet-stream'
+                        ? current.contentType : textTypeOf(file.name) || file.type || 'application/octet-stream',
                       contentBase64: base64,
                     } : current);
                   }} />
@@ -950,7 +1033,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
       )}
 
       {/* Dialogs render on the body: the sidebar's stacking context would put them under the canvas. */}
-      {createPortal(<>{renderMovePicker()}{renderNewResourceModal()}{renderPreview()}{renderNewForm()}{renderNewEntityType()}</>, document.body)}
+      {createPortal(<>{renderMovePicker()}{renderNewResourceModal()}{renderPreview()}{renderNewForm()}{renderCreating()}</>, document.body)}
     </div>
   );
 };
