@@ -103,6 +103,9 @@ services:
       ABADA_PRICE_CATALOG_ENABLED: ${ABADA_PRICE_CATALOG_ENABLED:-true}
       ABADA_PRICE_CATALOG_URL: ${ABADA_PRICE_CATALOG_URL:-https://openrouter.ai/api/v1/models}
       ABADA_AGENT_ALLOWED_MODELS: ${ABADA_AGENT_ALLOWED_MODELS:-gemini-3.6-flash,gemini-3.7-flash,gemini-3.8-flash,deepseek/deepseek-v4-flash,gpt-5-mini}
+      # Accounts allowed to serve the reserved abada: topics and read the AI provider keys
+      # (comma-separated). Follows the agent worker's client unless set.
+      ABADA_FIRST_PARTY_AGENT_USERNAME: ${ABADA_FIRST_PARTY_AGENT_USERNAME:-service-account-${ABADA_AGENT_OIDC_CLIENT_ID:-abada-agent-worker}}
       ABADA_SCRIPTS_ENABLED: ${ABADA_SCRIPTS_ENABLED:-false}
       ABADA_DELEGATES_ALLOWED_CLASSES: ${ABADA_DELEGATES_ALLOWED_CLASSES:-}
       ABADA_KEYCLOAK_URL: ${ABADA_KEYCLOAK_URL:-http://keycloak.localhost}

@@ -35,6 +35,15 @@ project-scoped task groups (see
 and task groups are managed by project owners and never widen engine-scope
 permissions.
 
+Topics starting with `abada:` are reserved. Only the accounts the operator
+declares in `ABADA_FIRST_PARTY_AGENT_USERNAME` (comma-separated, default
+`service-account-abada-agent-worker`) may register for `abada:agent`, poll it
+without a project, or read the AI provider keys; any other worker gets a 403.
+The value is compared with the token's `preferred_username` (its subject when the
+claim is absent), so it must be a name users cannot choose for themselves.
+Business topics are not restricted this way: every account with the worker
+permission may register for them engine-wide.
+
 ## HTTP controls
 
 - Authentication and authorization failures use the API v1 typed error body.

@@ -340,6 +340,8 @@ public final class PayoutWorker {
   and limits described in [the earlier walkthroughs](/walkthroughs/agent-worker-and-sdk/).
   The first-party worker already does; its `AgentLoop` is the reference. For
   deterministic work, an `engine-task` worker like this one is the right tool.
+  The topic is reserved: the operator must add your worker's account to
+  `ABADA_FIRST_PARTY_AGENT_USERNAME` on the engine.
 </Aside>
 
 Contract: [external-worker protocol v1](https://github.com/bashizip/abada-platform/blob/dev/docs/reference/external-worker-protocol-v1.md)

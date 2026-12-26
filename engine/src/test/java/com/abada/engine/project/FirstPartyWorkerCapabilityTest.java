@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.abada.engine.AbadaEngineApplication;
 import com.abada.engine.persistence.entity.PrincipalEntity;
+import com.abada.engine.persistence.entity.WorkerCapabilityEntity;
 import com.abada.engine.persistence.repository.PrincipalRepository;
 import com.abada.engine.persistence.repository.ProjectWorkerBindingRepository;
 import com.abada.engine.persistence.repository.WorkerCapabilityRepository;
@@ -15,14 +16,18 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         classes = AbadaEngineApplication.class)
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class FirstPartyWorkerCapabilityTest {
     @Autowired ProjectService projects;
     @Autowired ProjectWorkerBindingRepository bindings;
@@ -83,6 +88,39 @@ class FirstPartyWorkerCapabilityTest {
         sweep.run(new DefaultApplicationArguments());
 
         assertThat(capabilities.findAll()).isEmpty();
+    }
+
+    @Test
+    void onlyDeclaredAccountsMayUseAReservedTopic() {
+        var workers = new FirstPartyWorkersProperties();
+        workers.setFirstParty(List.of(new FirstPartyWorkersProperties.FirstPartyWorker(
+                "service-account-agent-a, service-account-agent-b", List.of("abada:agent"), List.of())));
+
+        assertThat(workers.allowsGlobally("service-account-agent-a", "abada:agent")).isTrue();
+        assertThat(workers.allowsGlobally("Service-Account-Agent-B", "abada:agent")).isTrue();
+        assertThat(workers.allowsGlobally("service-account-crm", "abada:agent")).isFalse();
+        assertThat(workers.allowsGlobally(null, "abada:agent")).isFalse();
+        // Declared for one reserved topic, not for the others.
+        assertThat(workers.allowsGlobally("service-account-agent-a", "abada:other")).isFalse();
+        // Business topics stay open to every worker account.
+        assertThat(workers.allowsGlobally("service-account-crm", "crm.sync")).isTrue();
+    }
+
+    @Test
+    void startupNamesAnUndeclaredAccountHoldingAReservedTopic(CapturedOutput output) {
+        PrincipalEntity crm = principal("service-account-crm", "crm-subject", PrincipalEntity.Type.SERVICE);
+        var stale = new WorkerCapabilityEntity();
+        stale.setPrincipalId(crm.getId());
+        stale.setTopic("abada:agent");
+        stale.setModels("");
+        stale.setCreatedAt(Instant.now());
+        stale.setCreatedBy(crm.getUsername());
+        capabilities.save(stale);
+
+        sweep.run(new DefaultApplicationArguments());
+
+        assertThat(output.getAll()).contains("reserved_topic_capability_ignored principal=" + crm.getId())
+                .doesNotContain("reserved_topic_capability_ignored principal=" + agent.getId());
     }
 
     @Test

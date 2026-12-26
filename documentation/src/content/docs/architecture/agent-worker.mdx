@@ -154,6 +154,11 @@ Secured engines authenticate the worker with OIDC client credentials (or a
 short-lived engine token). A global fetch is rejected when the calling
 principal holds no capability for a requested topic.
 
+Topics starting with `abada:` are reserved. Only the accounts the operator
+declares in `ABADA_FIRST_PARTY_AGENT_USERNAME` (comma-separated, default
+`service-account-abada-agent-worker`) may register for `abada:agent`, poll it
+without a project, or read the AI provider keys; any other worker gets a 403.
+
 ## Model routing and allow-lists
 
 The sidecar routes each task by requested model name: `gemini`/`google/`

@@ -290,6 +290,14 @@ binding for the project and every topic they poll. The locked-task payload
 carries the owning `projectId`, so a global worker can scope its work and
 downstream calls per task.
 
+Topics starting with `abada:` are reserved. Only the accounts the operator
+declares in `ABADA_FIRST_PARTY_AGENT_USERNAME` (comma-separated, default
+`service-account-abada-agent-worker`) may register for `abada:agent`, poll it
+without a project, or read the AI provider keys; any other worker gets a 403.
+A custom agent worker with its own client must therefore be added there. At
+startup the engine logs `reserved_topic_capability_ignored` for each other account
+that holds such a registration.
+
 The Compose service is implemented through the internal `agent` profile, but
 the development launchers enable it automatically. It registers `abada:agent`
 as a global capability, optionally restricted to the
