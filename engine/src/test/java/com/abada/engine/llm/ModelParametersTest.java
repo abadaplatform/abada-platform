@@ -46,7 +46,7 @@ class ModelParametersTest {
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
             "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-35-turbo", "gpt-oss-120b",
-            "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
+            "gemini-3.6-flash", "deepseek-flash", "mistralai/mistral-large"})
     void otherModelsKeepIt(String model) {
         assertThat(ModelParameters.acceptsTemperature(model)).isTrue();
     }
@@ -61,9 +61,18 @@ class ModelParametersTest {
 
     @Test
     void otherModelsKeepTheLowTemperature() throws Exception {
-        ask(AiProviderType.DEEPSEEK, "deepseek-chat", 200, ANSWER);
+        ask(AiProviderType.DEEPSEEK, "deepseek-flash", 200, ANSWER);
 
         assertThat(requests.getFirst().path("temperature").asDouble()).isEqualTo(0.2);
+    }
+
+    @Test
+    void deepSeekFlashAnswersWithoutThinking() throws Exception {
+        ask(AiProviderType.DEEPSEEK, "deepseek-flash", 200, ANSWER);
+        assertThat(requests.getFirst().path("thinking")).isEqualTo(JSON.readTree("{\"type\":\"disabled\"}"));
+
+        assertThat(ModelParameters.thinkingOff(AiProviderType.DEEPSEEK, "deepseek-v4-pro")).isFalse();
+        assertThat(ModelParameters.thinkingOff(AiProviderType.OPENROUTER, "deepseek/deepseek-v4-flash")).isFalse();
     }
 
     @Test
@@ -102,7 +111,7 @@ class ModelParametersTest {
 
     @Test
     void otherProvidersGetNoRoutingPreference() throws Exception {
-        ask(AiProviderType.DEEPSEEK, "deepseek-chat", 200, ANSWER);
+        ask(AiProviderType.DEEPSEEK, "deepseek-flash", 200, ANSWER);
 
         assertThat(requests.getFirst().has("provider")).isFalse();
     }

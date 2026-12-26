@@ -18,7 +18,7 @@ public enum AiProviderType {
     ANTHROPIC("anthropic", "Anthropic", "https://api.anthropic.com/v1",
             List.of("claude", "anthropic/"), "claude-sonnet-5", "anthropic/"),
     DEEPSEEK("deepseek", "DeepSeek", "https://api.deepseek.com/v1",
-            List.of("deepseek-"), "deepseek-chat", null),
+            List.of("deepseek-"), "deepseek-flash", null),
     OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1",
             List.of("deepseek/", "meta-llama/", "mistralai/", "qwen/", "x-ai/", "openrouter/"),
             "deepseek/deepseek-v4-flash", null),

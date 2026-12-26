@@ -192,23 +192,23 @@ class AgentFilesTest {
     @Test
     void fallbackSkipsModelsThatCannotReadEveryType() throws Exception {
         Map<String, String> providers = Map.of("claude-sonnet", "anthropic", "gemini-3.6-flash", "gemini",
-                "deepseek-chat", "deepseek");
+                "deepseek-flash", "deepseek");
         java.util.function.Function<String, AgentGateway> gateways = model -> stub(providers.get(model));
 
-        AgentWorkDescriptor pdfWork = work("claude-sonnet", List.of("deepseek-chat", "gemini-3.6-flash"), List.of(SCAN));
+        AgentWorkDescriptor pdfWork = work("claude-sonnet", List.of("deepseek-flash", "gemini-3.6-flash"), List.of(SCAN));
         assertEquals(List.of("gemini-3.6-flash"), AgentWorkerMain.fileCapableChain(
-                List.of("claude-sonnet", "deepseek-chat", "gemini-3.6-flash"), pdfWork, gateways));
+                List.of("claude-sonnet", "deepseek-flash", "gemini-3.6-flash"), pdfWork, gateways));
 
-        AgentWorkDescriptor imageWork = work("claude-sonnet", List.of("deepseek-chat"), List.of(PHOTO));
+        AgentWorkDescriptor imageWork = work("claude-sonnet", List.of("deepseek-flash"), List.of(PHOTO));
         assertEquals(List.of("claude-sonnet"), AgentWorkerMain.fileCapableChain(
-                List.of("claude-sonnet", "deepseek-chat"), imageWork, gateways));
+                List.of("claude-sonnet", "deepseek-flash"), imageWork, gateways));
 
         var none = assertThrows(AgentLoop.CodedFailure.class, () -> AgentWorkerMain.fileCapableChain(
-                List.of("claude-sonnet", "deepseek-chat"), pdfWork, gateways));
+                List.of("claude-sonnet", "deepseek-flash"), pdfWork, gateways));
         assertEquals(AgentFiles.UNSUPPORTED_CODE, none.code);
 
-        AgentWorkDescriptor noFiles = work("deepseek-chat", List.of(), List.of());
-        assertEquals(List.of("deepseek-chat"), AgentWorkerMain.fileCapableChain(List.of("deepseek-chat"), noFiles,
+        AgentWorkDescriptor noFiles = work("deepseek-flash", List.of(), List.of());
+        assertEquals(List.of("deepseek-flash"), AgentWorkerMain.fileCapableChain(List.of("deepseek-flash"), noFiles,
                 gateways));
     }
 

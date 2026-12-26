@@ -68,6 +68,9 @@ public class OpenAiCompatibleLlmClient {
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userPrompt)));
         if (ModelParameters.acceptsTemperature(upstreamModel)) payload.put("temperature", 0.2);
+        if (ModelParameters.thinkingOff(provider.type(), upstreamModel)) {
+            payload.put("thinking", Map.of("type", "disabled"));
+        }
         boolean openRouter = OpenRouterDataCollection.isOpenRouter(provider.type(), URI.create(provider.baseUrl().strip()));
         if (openRouter) properties.getOpenRouterDataCollection().apply(payload);
         HttpResponse<String> response = post(provider, payload, timeout);

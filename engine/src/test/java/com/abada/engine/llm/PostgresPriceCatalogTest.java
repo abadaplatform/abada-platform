@@ -68,6 +68,12 @@ class PostgresPriceCatalogTest {
                 assertThat(price.catalogModel()).isEqualTo(model);
                 assertThat(price.catalogSource()).isEqualTo(ModelCatalogService.SNAPSHOT_SOURCE);
             });
+            // An agent with budget_usd stops on a model without a price, so each preset's default needs one.
+            for (AiProviderType type : AiProviderType.values()) {
+                if (type.defaultModel() == null) continue;
+                assertThat(prices.cost(type.defaultModel(), 1, 1, Instant.now()).unpriced())
+                        .as(type.defaultModel()).isFalse();
+            }
             assertThat(prices.cost("no-such-model-anywhere", 10, 10, Instant.now()).unpriced()).isTrue();
         }
     }
