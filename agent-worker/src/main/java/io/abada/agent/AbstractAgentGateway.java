@@ -193,6 +193,9 @@ public abstract class AbstractAgentGateway implements AgentGateway {
                 body.put("response_format", format);
             }
         }
+        if (ModelParameters.thinkingOff(provider(), model, body.containsKey("tools"))) {
+            body.put("thinking", Map.of("type", "disabled"));
+        }
         if (ModelParameters.acceptsTemperature(model)) {
             body.put("temperature", work.temperature() == null ? 0.2 : work.temperature());
         }

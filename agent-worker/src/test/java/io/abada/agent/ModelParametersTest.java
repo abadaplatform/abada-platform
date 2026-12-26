@@ -51,7 +51,7 @@ class ModelParametersTest {
     @ParameterizedTest
     @ValueSource(strings = {"claude-opus-4-6", "anthropic/claude-sonnet-4.6", "claude-opus-4-20250514",
             "claude-sonnet-4-5-20250929", "claude-3-5-sonnet-20241022", "gpt-4o", "gpt-4.1-mini", "gpt-35-turbo", "gpt-oss-120b",
-            "gemini-3.6-flash", "deepseek-chat", "mistralai/mistral-large"})
+            "gemini-3.6-flash", "deepseek-flash", "mistralai/mistral-large"})
     void otherModelsKeepIt(String model) {
         assertTrue(ModelParameters.acceptsTemperature(model));
     }
@@ -79,12 +79,35 @@ class ModelParametersTest {
 
     @Test
     void otherProvidersAreSentWhatTheyWereBefore() throws Exception {
-        gateway("deepseek", 200, ANSWER).execute(work("deepseek-chat"), Map.of());
+        gateway("deepseek", 200, ANSWER).execute(work("deepseek-flash"), Map.of());
 
         JsonNode body = requests.getFirst();
         assertEquals(0.4, body.path("temperature").asDouble());
         assertEquals(700, body.path("max_tokens").asInt());
         assertEquals("json_object", body.path("response_format").path("type").asText());
+    }
+
+    @Test
+    void deepSeekFlashAnswersWithoutThinking() throws Exception {
+        gateway("deepseek", 200, ANSWER).execute(work("deepseek-flash"), Map.of());
+
+        assertEquals(JSON.readTree("{\"type\":\"disabled\"}"), requests.getFirst().path("thinking"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deepseek-flash", "deepseek-v4-pro"})
+    void deepSeekIsOfferedToolsWithThinkingOff(String model) throws Exception {
+        gateway("deepseek", 200, ANSWER).chat(work(model), model, MESSAGES, TOOLS);
+
+        assertEquals("disabled", requests.getFirst().path("thinking").path("type").asText());
+        assertTrue(requests.getFirst().has("tools"));
+    }
+
+    @Test
+    void thinkingIsLeftAloneForOtherModelsAndProviders() {
+        assertFalse(ModelParameters.thinkingOff("deepseek", "deepseek-v4-pro", false));
+        assertFalse(ModelParameters.thinkingOff("openrouter", "deepseek/deepseek-v4-flash", true));
+        assertFalse(ModelParameters.thinkingOff("openai", "gpt-6.1-terra", true));
     }
 
     @Test
@@ -187,7 +210,7 @@ class ModelParametersTest {
 
     @Test
     void otherProvidersGetNoRoutingPreference() throws Exception {
-        gateway("deepseek", 200, ANSWER).execute(work("deepseek-chat"), Map.of());
+        gateway("deepseek", 200, ANSWER).execute(work("deepseek-flash"), Map.of());
 
         assertFalse(requests.getFirst().has("provider"));
     }

@@ -5,8 +5,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Whether a model takes a {@code temperature}: recent models refuse it with HTTP 400 instead of ignoring it. The
- * agent worker follows the same rule ({@code io.abada.agent.ModelParameters}); keep the two in step.
+ * Which optional parameters a model's call carries: recent models refuse a {@code temperature} with HTTP 400
+ * instead of ignoring it, and {@code deepseek-flash} thinks unless told not to. The agent worker follows
+ * the same rules ({@code io.abada.agent.ModelParameters}); keep the two in step.
  */
 final class ModelParameters {
     private static final Pattern CLAUDE_VERSION = Pattern.compile("claude-(?:[a-z]+-)?(\\d{1,2})(?:[-.](\\d{1,2}))?(?!\\d)");
@@ -28,6 +29,14 @@ final class ModelParameters {
             return major < 4 || (major == 4 && minor < 7);
         }
         return !OPENAI_REASONING.matcher(name).matches();
+    }
+
+    /**
+     * Whether a call must turn DeepSeek's thinking mode off. {@code deepseek-flash} replaces {@code deepseek-chat},
+     * which answered without thinking; its own default is to think.
+     */
+    static boolean thinkingOff(AiProviderType provider, String model) {
+        return provider == AiProviderType.DEEPSEEK && "deepseek-flash".equals(bareName(model));
     }
 
     /** Whether a provider's 400 says the model takes no {@code temperature}. */

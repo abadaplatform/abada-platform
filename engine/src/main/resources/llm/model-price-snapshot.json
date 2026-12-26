@@ -312,6 +312,13 @@
    }
   },
   {
+   "id": "deepseek/deepseek-flash",
+   "pricing": {
+    "prompt": "0.0000003",
+    "completion": "0.0000012"
+   }
+  },
+  {
    "id": "deepseek/deepseek-r1",
    "pricing": {
     "prompt": "0.0000007",

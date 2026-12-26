@@ -67,6 +67,13 @@ turned off, so for a node with `tools` the worker sends
 Responses API, which the worker does not use: give a node with `tools` another
 model.
 
+DeepSeek's models think before answering unless told not to. The worker sends
+`thinking: {"type": "disabled"}` to `deepseek-flash`, which replaces a model
+that did not think, and to every DeepSeek model for a node with `tools`: with
+thinking on, DeepSeek refuses the next turn unless the earlier reasoning is
+sent back, and Abada does not keep it. This applies to the `deepseek` provider
+type only.
+
 Models that reason before answering count that reasoning against
 `max_tokens`: a call that spends the whole limit without an answer fails with
 a message that says to raise it.

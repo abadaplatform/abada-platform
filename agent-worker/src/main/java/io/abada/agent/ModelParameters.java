@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 /**
  * Which optional chat-completion parameters a model takes. Providers share the OpenAI request shape but not its
  * parameters: recent models refuse some of them with HTTP 400 instead of ignoring them. The engine's own model
- * calls follow the same temperature rule ({@code com.abada.engine.llm.ModelParameters}); keep the two in step.
+ * calls follow the same temperature and thinking rules ({@code com.abada.engine.llm.ModelParameters}); keep
+ * the two in step.
  */
 final class ModelParameters {
     private static final Pattern CLAUDE_VERSION = Pattern.compile("claude-(?:[a-z]+-)?(\\d{1,2})(?:[-.](\\d{1,2}))?(?!\\d)");
@@ -55,6 +56,15 @@ final class ModelParameters {
      */
     static boolean toolsNeedNoReasoning(String provider, String model) {
         return !"openrouter".equals(provider) && TOOLS_WITHOUT_REASONING.matcher(bareName(model)).matches();
+    }
+
+    /**
+     * Whether a call must turn DeepSeek's thinking mode off. {@code deepseek-flash} replaces {@code deepseek-chat},
+     * which answered without thinking; its own default is to think. With tools, every DeepSeek model that thinks
+     * answers HTTP 400 unless each earlier turn's {@code reasoning_content} comes back, which Abada does not keep.
+     */
+    static boolean thinkingOff(String provider, String model, boolean tools) {
+        return "deepseek".equals(provider) && (tools || "deepseek-flash".equals(bareName(model)));
     }
 
     /** Changes in {@code body} the parameter a provider's 400 refuses; false when it names none. */

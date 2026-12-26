@@ -47,6 +47,11 @@ Anthropic is reached through its OpenAI SDK compatibility endpoint. OpenRouter
 requests carry the `HTTP-Referer`/`X-Title` headers when
 `ABADA_LLM_OPENROUTER_ENABLED` is true (default).
 
+DeepSeek announced the end of the names `deepseek-chat` and
+`deepseek-reasoner` for 2026-07-24, and its price list no longer shows them.
+The preset is now `deepseek-flash`. A provider saved with an old name keeps it:
+change its default model in Studio, and the `model` of any APL that names one.
+
 ### OpenRouter: only hosts that do not collect data
 
 OpenRouter passes each call to one of the companies that host the model. Left
@@ -124,9 +129,17 @@ Prices come, in this order, from:
    own vendor.
 3. **The release snapshot**: the catalog as read when the release was built
    (`llm/model-price-snapshot.json`, 2026-10-16 for `1.1.1`, plus
-   `gpt-6.1-terra` from OpenAI's price list on 2026-12-22), imported once,
-   so prices exist offline or with the catalog off
+   `gpt-6.1-terra` from OpenAI's price list on 2026-12-22 and
+   `deepseek-flash` from DeepSeek's on 2026-12-25), imported once, so
+   prices exist offline or with the catalog off
    (`ABADA_PRICE_CATALOG_ENABLED=false`).
+
+`deepseek-flash` is the name DeepSeek's own API uses; the public catalog does
+not list it. The snapshot carries DeepSeek's peak-hour price ($0.30 in, $1.20
+out per million tokens), and off-peak calls cost half as much, so its costs
+can be overstated but not understated. An installation upgraded from an
+earlier release has already imported its snapshot: set the price yourself
+there, or an agent with `budget_usd` stops because the model has no price.
 
 A model no source knows stays **unpriced**, never free. Catalog prices are
 the ones the catalog publishes; they usually match the provider's list price
