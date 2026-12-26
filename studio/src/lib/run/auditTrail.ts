@@ -1,6 +1,6 @@
 import type { ActivityHistoryDTO, FlowTakenDTO } from '@/api/engine';
 import type { DMNValue, WorkflowFile, WorkflowNode } from '@/types';
-import { eventMeta } from '@/lib/run/instanceDetail';
+import { entityReadLabel, eventMeta } from '@/lib/run/instanceDetail';
 import { humanize } from '@/lib/run/instanceFormat';
 
 /**
@@ -258,6 +258,8 @@ function actionOf(entry: NodeTrailEntry, node: WorkflowNode | undefined, attempt
     return entry.matchedRules.length === 0 ? 'No rule matched'
       : `Applied rule${entry.matchedRules.length > 1 ? 's' : ''} ${entry.matchedRules.map((rule) => `#${rule}`).join(', ')}`;
   }
+  const read = entry.facts.findLast((fact) => fact.eventType === 'ENTITY_ATTACHED');
+  if (read) return `Read ${entityReadLabel(read)}`;
   if (actor.kind === 'human') {
     // The decision is recorded just before the token leaves: it is the story even while the token is still here.
     if (status === 'completed' || entry.facts.some((fact) => fact.eventType === 'TASK_COMPLETED')) {
@@ -334,7 +336,8 @@ export function buildAuditTrail(
     entries.push({
       kind: 'instance', id: fact.id, at: fact.occurredAt, facts: [fact],
       nodeId: fact.eventType === 'PROCESS_STARTED' ? undefined : fact.activityId,
-      action: fact.eventType === 'PROCESS_STARTED' ? 'Instance started' : meta.label,
+      action: fact.eventType === 'PROCESS_STARTED' ? 'Instance started'
+        : fact.eventType === 'ENTITY_ATTACHED' ? `Started on ${entityReadLabel(fact)}` : meta.label,
       actorName: fact.actor || 'system',
       tone: meta.tone,
     });

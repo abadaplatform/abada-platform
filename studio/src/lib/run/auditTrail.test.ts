@@ -38,6 +38,20 @@ const nodeEntries = (entries: ReturnType<typeof buildAuditTrail>) =>
   entries.filter((entry): entry is NodeTrailEntry => entry.kind === 'node');
 
 describe('the audit trail of an instance', () => {
+  it('names the entity version a step read, and the one the instance started on', () => {
+    const details = { typeKey: 'customer_file', businessKey: 'CF-1', version: 2 };
+    const entries = buildAuditTrail([
+      event('PROCESS_STARTED', 'start', 0),
+      event('ENTITY_ATTACHED', undefined, 1, details),
+      flow('start', 'a', 2),
+      event('ENTITY_ATTACHED', 'a', 3, details),
+      flow('a', 'done', 4),
+    ], workflow);
+    expect(entries.find((entry) => entry.kind === 'instance' && entry.facts[0].eventType === 'ENTITY_ATTACHED')?.action)
+      .toBe('Started on CF-1 · version 2');
+    expect(nodeEntries(entries).find((entry) => entry.nodeId === 'a')?.action).toBe('Read CF-1 · version 2');
+  });
+
   it('tells one entry per pass, with the facts written after the flow that left the node', () => {
     // As the engine records an external task: the flow out first, then the completion of the work.
     const history = [

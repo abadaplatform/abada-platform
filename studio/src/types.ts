@@ -3,7 +3,7 @@ import type { APLAgentNode, Delegates, VariableDeclaration } from './lib/apl/typ
 /** One process an agent may delegate to (`delegates`, E20b). */
 export type AgentDelegate = Delegates[number];
 
-export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process';
+export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process' | 'entity-attach';
 
 export type EventSubtype = 'start' | 'end' | 'timer' | 'message' | 'signal';
 export type GatewaySubtype = 'exclusive' | 'parallel' | 'inclusive' | 'event';
@@ -193,6 +193,17 @@ export interface ScriptConfig {
   format?: string;
 }
 
+/** Reads a sealed Business Entity into the instance, pinned to its version at that moment. */
+export interface EntityAttachConfig {
+  /** Key of the Entity Type. */
+  entityType: string;
+  /** Expression giving the business key. */
+  key: string;
+  mode?: 'read';
+  /** Variable that receives `{id, type, key, version, data}`. */
+  resultVariable: string;
+}
+
 export interface CatchEventConfig {
   /** Message name (`message-catch`), ISO-8601 duration (`timer`) or signal name (`signal`). */
   definitionRef: string;
@@ -213,6 +224,7 @@ export interface WorkflowNode {
   engineTaskConfig?: EngineTaskConfig;
   callProcessConfig?: CallProcessConfig;
   scriptConfig?: ScriptConfig;
+  entityAttachConfig?: EntityAttachConfig;
   catchEventConfig?: CatchEventConfig;
   /** Bound of the loop whose back-edges return to this step (APL `loop`). */
   loop?: LoopConfig;

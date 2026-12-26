@@ -215,6 +215,7 @@ export const EVENT_META: Record<string, { label: string; tone: AuditTone }> = {
   PROCESS_CANCELLED: { label: 'Process cancelled', tone: 'failure' },
   PROCESS_DEFINITION_DEPLOYED: { label: 'Definition deployed', tone: 'info' },
   VARIABLES_UPDATED: { label: 'Variables updated', tone: 'info' },
+  ENTITY_ATTACHED: { label: 'Entity attached', tone: 'info' },
   EVENT_CORRELATED: { label: 'Event correlated', tone: 'warning' },
   DECISION_TABLE_APPLIED: { label: 'Decision table applied', tone: 'success' },
   TASK_CREATED: { label: 'Task created', tone: 'warning' },
@@ -245,6 +246,11 @@ export function boundarySummary(details: Record<string, unknown>): string | unde
   const kind = details.kind.toLowerCase().replace(/_/g, ' ');
   const code = typeof details.code === 'string' ? ` ${details.code}` : '';
   return `${kind}${code} → ${details.routedTo}`;
+}
+
+/** The entity version an ENTITY_ATTACHED event names, e.g. `CF-CD-000001 · version 2`. */
+export function entityReadLabel(event: Pick<ActivityHistoryDTO, 'details'>): string {
+  return `${String(event.details?.businessKey ?? 'entity')} · version ${String(event.details?.version ?? '?')}`;
 }
 
 export const eventMeta = (eventType: string): { label: string; tone: AuditTone } =>

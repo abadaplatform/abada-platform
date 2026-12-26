@@ -537,6 +537,22 @@ describe('APL round trip: for-each', () => {
   });
 });
 
+describe('APL round trip: entity-attach', () => {
+  it('keeps the node and a process that starts on an entity through a save', () => {
+    const entity = { type: 'customer_file', mode: 'read', result_variable: 'customer' };
+    const attach = { id: 'load_kyc', type: 'entity-attach', name: 'Load KYC', entity_type: 'customer_file',
+      key: '${customer_ref}', mode: 'read', result_variable: 'kyc', loop: { max_iterations: 3 }, next: 'done' };
+    const document = {
+      version: 'abada.io/v1',
+      metadata: { key: 'complaint', name: 'Complaint', entity },
+      flow: { entry: 'start', nodes: [{ id: 'start', type: 'webhook', next: 'load_kyc' }, attach, { id: 'done', type: 'end' }] },
+    } as unknown as APLDocument;
+    const saved = workflowToAPL(aplToWorkflow(document));
+    expect(saved.metadata).toMatchObject({ entity });
+    expect(saved.flow.nodes.find((node) => node.id === 'load_kyc')).toMatchObject(attach);
+  });
+});
+
 describe('APL round trip: agent reviewed_by', () => {
   it('keeps the review step an agent is checked by through a save', () => {
     const document: APLDocument = {

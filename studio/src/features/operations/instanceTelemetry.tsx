@@ -12,6 +12,7 @@ import {
   Circle,
   Clock,
   Code2,
+  Database,
   GitCompare,
   GitFork,
   GitMerge,
@@ -28,7 +29,7 @@ import { ErrorDetailsDialog } from '@/features/operations/ErrorDetailsDialog';
 import { failureOf, type FailureContext } from '@/lib/run/errorReport';
 import { WorkflowFile, toolRefOf } from '@/types';
 import { AgentStepEvidence } from '@/api/evidence';
-import { aggregateNodeTelemetry, boundarySummary, eventMeta } from '@/lib/run/instanceDetail';
+import { aggregateNodeTelemetry, boundarySummary, entityReadLabel, eventMeta } from '@/lib/run/instanceDetail';
 import { formatDuration, humanize, unwrapVariable } from '@/lib/run/instanceFormat';
 import { decisionOf, type TrailDecision } from '@/lib/run/auditTrail';
 import { outputColumns } from '@/components/inspector/decisionTable';
@@ -56,6 +57,7 @@ export const EVENT_ICON: Record<string, React.ElementType> = {
   VARIABLES_UPDATED: Braces,
   EVENT_CORRELATED: Radio,
   DECISION_TABLE_APPLIED: Table,
+  ENTITY_ATTACHED: Database,
   TASK_CREATED: UserCheck,
   TASK_ASSIGNED: UserCheck,
   TASK_CLAIMED: UserCheck,
@@ -214,6 +216,7 @@ export const NodeIcon: React.FC<{ type: WorkflowFile['nodes'][number]['type']; s
     case 'engine-task': return <Zap className="h-4 w-4 text-sage-green" />;
     case 'call-process': return <Workflow className="h-4 w-4 text-saffron" />;
     case 'script': return <Code2 className="h-4 w-4 text-mineral-teal" />;
+    case 'entity-attach': return <Database className="h-4 w-4 text-sage-green" />;
     case 'human': return <UserCheck className="h-4 w-4 text-desert-rose" />;
     case 'dmn': return <Table className="h-4 w-4 text-mineral-teal" />;
     case 'gateway': return subtype === 'parallel'
@@ -400,6 +403,23 @@ export const NodeTelemetry: React.FC<{
               <span className="font-mono text-[10px]">{node.scriptConfig?.script.split('\n')[0] ?? '—'}</span>
             </InfoRow>
           </div>
+        </div>
+      )}
+
+      {/* Entity read by this step */}
+      {node.type === 'entity-attach' && (
+        <div className="rounded-xl border border-sage-green/30 bg-charcoal p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sage-green">
+            <Database className="h-3.5 w-3.5" /> Entity read
+          </div>
+          <InfoRow label="Type"><span className="font-mono">{node.entityAttachConfig?.entityType}</span></InfoRow>
+          <InfoRow label="Key"><span className="font-mono">{node.entityAttachConfig?.key}</span></InfoRow>
+          <InfoRow label="Result variable"><span className="font-mono">{node.entityAttachConfig?.resultVariable}</span></InfoRow>
+          {nodeEvents.filter((event) => event.eventType === 'ENTITY_ATTACHED').map((event) => (
+            <InfoRow key={event.id} label="Read">
+              <span className="font-mono">{entityReadLabel(event)}</span>
+            </InfoRow>
+          ))}
         </div>
       )}
 

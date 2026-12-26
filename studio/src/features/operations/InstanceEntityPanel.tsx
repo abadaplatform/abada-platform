@@ -1,8 +1,9 @@
-import React from 'react';
-import { InstanceEntityDTO, DraftEntityFieldDTO } from '@/api/engine';
+import React, { useState } from 'react';
+import { AttachedEntityDTO, InstanceEntityDTO, DraftEntityFieldDTO } from '@/api/engine';
 import { EntityDetail } from './EntityDetail';
 import { EntityStateBadge } from './EntityStateBadge';
 import { EntityValue } from './EntityValue';
+import { formatWhen } from './entityFormat';
 import { ENTITY_STATES } from './entityStates';
 
 const Note: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -27,9 +28,47 @@ const FieldValue: React.FC<{ field: DraftEntityFieldDTO }> = ({ field }) => {
   );
 };
 
+/** One entity the instance read, with its data at the version it read. */
+const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO }> = ({ projectId, attached }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="rounded-panel border border-hairline p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-sm font-semibold text-linen">{attached.businessKey}</span>
+        <span className="font-mono text-[11px] text-sand">{attached.typeKey}</span>
+        <span className="rounded-control border border-mineral-teal/40 px-1.5 py-0.5 text-[11px] text-mineral-teal-bright">
+          Version {attached.version}
+        </span>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="ml-auto rounded-control border border-hairline px-2 py-1 text-[11px] text-sand hover:border-hairline-strong hover:text-linen">
+          {open ? 'Hide data' : 'Show data'}
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-sand">
+        {attached.activityId
+          ? <>Read by step <span className="font-mono text-linen">{attached.activityId}</span></>
+          : 'Attached when the instance started'}
+        {` · ${formatWhen(attached.attachedAt)}`}
+      </p>
+      {attached.headVersion > attached.version && (
+        <p className="mt-1 text-[11px] text-saffron">
+          The entity is now at version {attached.headVersion}. This instance keeps version {attached.version}.
+        </p>
+      )}
+      {open && (
+        <div className="mt-3 border-t border-hairline pt-3">
+          <EntityDetail projectId={projectId} version={attached.version} entity={{ id: attached.entityId,
+            typeKey: attached.typeKey, businessKey: attached.businessKey, headVersion: attached.headVersion }} />
+        </div>
+      )}
+    </li>
+  );
+};
+
 /**
- * The Business Entity of the instance on screen: the draft filling in while
- * the process runs, then the same entity sealed.
+ * The Business Entities of the instance on screen: the one it creates (a draft
+ * while the process runs, then sealed) and the ones it only reads, each pinned
+ * to the version it read.
  */
 export const InstanceEntityPanel: React.FC<{
   projectId?: string;
@@ -41,37 +80,56 @@ export const InstanceEntityPanel: React.FC<{
   if (!entity) {
     return <p className={`text-xs ${error ? 'text-desert-rose' : 'text-sand'} ${className}`}>{error ?? 'Loading…'}</p>;
   }
+  return (
+    <div className={`flex flex-col gap-4 ${className}`}>
+      {(entity.state !== 'NONE' || entity.attached.length === 0) && <CreatedEntity projectId={projectId} entity={entity} />}
+      {entity.attached.length > 0 && (
+        <section aria-label="Attached entities">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">Attached, read only</h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {entity.attached.map((attached, index) => (
+              <AttachedEntity key={`${attached.entityId}-${index}`} projectId={projectId} attached={attached} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+};
+
+/** The entity the instance creates: the draft filling in, then the same entity sealed. */
+const CreatedEntity: React.FC<{ projectId: string; entity: InstanceEntityDTO }> = ({ projectId, entity }) => {
   if (entity.state === 'SEALED' && entity.entity) {
     return (
-      <div className={className}>
+      <>
         <EntityDetail key={entity.entity.id} projectId={projectId} entity={entity.entity} />
-      </div>
+      </>
     );
   }
   if (entity.state === 'NONE') {
     return (
-      <div className={className}>
+      <>
         <Note>
-          This process does not create an entity. To get one, add an <code>entity</code> block to the process
+          This process does not create or read an entity. To create one, add an <code>entity</code> block to the process
           metadata, deploy it and start a new instance.
         </Note>
-      </div>
+      </>
     );
   }
   if (entity.state === 'NOT_CREATED') {
     return (
-      <div className={className}>
+      <>
         <Note>
           No <span className="font-mono text-linen">{entity.typeKey}</span> entity was created: only an instance that
           completes seals one, and this one ended before that.
         </Note>
-      </div>
+      </>
     );
   }
   const ready = entity.fields.filter((field) => field.state === 'READY').length;
   const invalid = entity.fields.filter((field) => field.state === 'INVALID').length;
   return (
-    <section aria-label="Draft entity" className={`flex flex-col gap-3 text-linen ${className}`}>
+    <section aria-label="Draft entity" className="flex flex-col gap-3 text-linen">
       <header>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-mono text-sm font-semibold text-linen">{entity.typeKey}</h3>

@@ -17,7 +17,7 @@ import { AgentEditorDialog } from '@/components/inspector/AgentEditorDialog';
 import { AgentEditor } from '@/components/inspector/AgentEditor';
 import { HumanEditor } from '@/components/inspector/HumanEditor';
 import { DecisionTableEditor } from '@/components/inspector/DecisionTableEditor';
-import { CallProcessNodeEditor, EngineTaskEditor, ScriptEditor } from '@/components/inspector/WorkEditors';
+import { CallProcessNodeEditor, EngineTaskEditor, EntityAttachEditor, ScriptEditor } from '@/components/inspector/WorkEditors';
 import { ProcessEditor } from '@/components/inspector/ProcessEditor';
 import { CatchEventEditor, EventGatewayEditor, GatewayEditor, PlainEventEditor } from '@/components/inspector/FlowEditors';
 
@@ -54,6 +54,7 @@ const EDITORS: Record<ReturnType<typeof kindOf>, React.FC<NodeEditorProps>> = {
   'human-input': HumanEditor,
   'engine-task': EngineTaskEditor,
   script: ScriptEditor,
+  'entity-attach': EntityAttachEditor,
   'decision-table': DecisionTableEditor,
   exclusive: GatewayEditor,
   parallel: GatewayEditor,
