@@ -187,8 +187,14 @@
         "enum",
         "object",
         "list",
-        "file"
+        "file",
+        "entity"
       ]
+    },
+    "linkedType": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,127}$",
+      "description": "Type entity only: key of the Entity Type the field links to. The type may link to itself."
     },
     "field": {
       "type": "object",
@@ -204,6 +210,9 @@
         },
         "type": {
           "$ref": "#/$defs/fieldType"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/linkedType"
         },
         "label": {
           "type": "string",
@@ -273,6 +282,9 @@
       "properties": {
         "type": {
           "$ref": "#/$defs/fieldType"
+        },
+        "entity_type": {
+          "$ref": "#/$defs/linkedType"
         },
         "enum": {
           "type": "array",

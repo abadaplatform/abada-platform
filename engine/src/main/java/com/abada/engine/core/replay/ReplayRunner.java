@@ -118,6 +118,7 @@ public final class ReplayRunner {
             if (!incidents.isEmpty()) {
                 var incident = incidents.getFirst();
                 End end = incident.type() == IncidentEntity.Type.ENTITY_NOT_ATTACHED
+                        || incident.type() == IncidentEntity.Type.ENTITY_NOT_CREATED
                         ? End.NEEDS_EXTERNAL : End.FAILED;
                 return done(end, incident.type() + ": " + incident.message(), incident.activityId(), path,
                         confidence, cost, unpriced, toolsSkipped);

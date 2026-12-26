@@ -114,6 +114,8 @@ class PostgresTokenUpgradeTest {
             }
             statement.execute("drop function entity_records_append_only()");
             statement.execute("alter table process_definitions drop column entity_binding");
+            // V51: entities created by a step (the other columns go with their tables).
+            statement.execute("alter table process_definitions drop column entity_creates");
             // V45 needs no undo: it only widens a check constraint that is reset further down and re-applied.
             // V44: files of agent model calls.
             statement.execute("alter table agent_steps drop column files_json");
@@ -190,7 +192,7 @@ class PostgresTokenUpgradeTest {
             for (String table : List.of("tasks", "external_tasks", "jobs", "event_subscriptions")) {
                 statement.execute("alter table " + table + " drop column token_id");
             }
-            statement.execute("delete from flyway_schema_history where version in ('23', '24', '25', '26', '27', '28', '29', '30', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46', '47', '48', '49', '50')");
+            statement.execute("delete from flyway_schema_history where version in ('23', '24', '25', '26', '27', '28', '29', '30', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46', '47', '48', '49', '50', '51')");
             legacyState(statement, joinId, "b", "[\"b\"]", "{\"join\":2}", "{\"join\":[\"a\"]}");
             legacyState(statement, raceId, "race_e0", "[\"race_e0\",\"race_e1\"]", "{}", "{}");
             legacyState(statement, reviewId, "review", "[\"review\"]", "{}", "{}");

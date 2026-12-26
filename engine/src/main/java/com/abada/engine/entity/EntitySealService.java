@@ -22,15 +22,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Seals version 1 of a Business Entity when an instance of a process in
- * {@code create} mode completes (ADR-004 decision 4, task B2), in the
+ * Seals version 1 of a Business Entity: when an instance of a process in
+ * {@code create} mode completes (ADR-004 decision 4, task B2), and when a token
+ * reaches an {@code entity-create} step. Always in the
  * transaction of the engine command that completed it: either the instance
  * completes and the entity exists, signed, or neither happens. A failed or
- * cancelled instance creates nothing. Sealing is idempotent per instance.
+ * cancelled instance creates nothing at its end; what a step sealed before
+ * stays. The completion seals once per instance.
  *
  * <p>A mapping value that breaks the pinned Entity Type, or a business key
  * that already exists, fails the command loudly instead of sealing a wrong
- * record; the instance stays where it was and the caller sees why.
+ * record; the instance stays where it was and the caller sees why. A step
+ * refuses before it writes, so the engine can stop it with an incident.
  */
 @Service
 public class EntitySealService {
@@ -41,13 +44,16 @@ public class EntitySealService {
     private final EntityBindingService bindings;
     private final EntityVersionWriter versions;
     private final PiiCipher pii;
+    private final EntityLinks links;
     private final PersistenceService persistence;
     private final OutboxService outbox;
     private final ActivityHistoryService history;
     private final JdbcTemplate jdbc;
 
     public EntitySealService(EntityBindingService bindings, EntityVersionWriter versions, PiiCipher pii,
-            PersistenceService persistence, OutboxService outbox, ActivityHistoryService history, JdbcTemplate jdbc) {
+            PersistenceService persistence, OutboxService outbox, ActivityHistoryService history, JdbcTemplate jdbc,
+            EntityLinks links) {
+        this.links = links;
         this.bindings = bindings;
         this.versions = versions;
         this.pii = pii;
@@ -67,6 +73,12 @@ public class EntitySealService {
                 && !instance.isEndedByParent() && !sealed(instance.getId());
     }
 
+    /** What a seal is about to write. {@code activityId} is null when the completion of the instance seals. */
+    private record Prepared(ProcessInstance instance, ProcessDefinitionEntity deployment, String activityId,
+            EntityBindingService.PinnedType type, Map<String, String> mapping, ObjectNode data,
+            String businessKey) {}
+
+    /** Seals the entity of an instance that completes. */
     public Sealed seal(ProcessInstance instance) {
         ProcessDefinitionEntity deployment =
                 persistence.findProcessDefinitionByDeploymentId(instance.getProcessDefinitionDeploymentId());
@@ -76,16 +88,42 @@ public class EntitySealService {
             throw new ProcessEngineException("Process '" + instance.getDefinition().getId()
                     + "' declares metadata.entity but this version pinned no Entity Type; redeploy it");
         }
-        String projectId = instance.getProjectId();
-        EntityBindingService.PinnedType type = bindings.pinned(projectId, binding.typeKey(), binding.typeVersion());
-        if (type == null) {
-            throw new ProcessEngineException("Entity Type '" + binding.typeKey() + "' version "
-                    + binding.typeVersion() + " pinned by this process no longer exists");
-        }
-        JsonNode typeTree = typeTree(projectId, binding);
+        Sealed sealed = write(prepare(instance, deployment, null, binding.typeKey(), binding.typeVersion(),
+                binding.mapping()));
+        history.record("ENTITY_SEALED", instance, null, Map.of("entityId", sealed.entityId(), "typeKey",
+                binding.typeKey(), "businessKey", sealed.businessKey(), "version", 1, "chainSha256",
+                sealed.chainSha256()));
+        return sealed;
+    }
 
+    /**
+     * Seals the entity of an {@code entity-create} step. The caller records it in
+     * the instance's history. Throws {@link ProcessEngineException} before
+     * anything is written when the entity cannot be created.
+     */
+    Sealed create(ProcessInstance instance, String activityId) {
+        ProcessDefinitionEntity deployment =
+                persistence.findProcessDefinitionByDeploymentId(instance.getProcessDefinitionDeploymentId());
+        EntityBindingService.Creation creation = deployment == null ? null
+                : bindings.creation(deployment.getEntityCreates(), activityId);
+        if (creation == null) {
+            throw new ProcessEngineException("this process version pinned no Entity Type for the step; redeploy it");
+        }
+        return write(prepare(instance, deployment, activityId, creation.typeKey(), creation.typeVersion(),
+                creation.mapping()));
+    }
+
+    /** Evaluates and checks everything. Its only write is the number a {@code ${seq:N}} takes. */
+    private Prepared prepare(ProcessInstance instance, ProcessDefinitionEntity deployment, String activityId,
+            String typeKey, int typeVersion, Map<String, String> mapping) {
+        String projectId = instance.getProjectId();
+        EntityBindingService.PinnedType type = bindings.pinned(projectId, typeKey, typeVersion);
+        if (type == null) {
+            throw new ProcessEngineException("Entity Type '" + typeKey + "' version " + typeVersion
+                    + " pinned by this process no longer exists");
+        }
         Map<String, Object> values = new LinkedHashMap<>();
-        for (Map.Entry<String, String> mapped : binding.mapping().entrySet()) {
+        for (Map.Entry<String, String> mapped : mapping.entrySet()) {
             try {
                 values.put(mapped.getKey(), mapped(type.document().field(mapped.getKey()), mapped.getValue(),
                         instance.getVariables()));
@@ -96,42 +134,66 @@ public class EntitySealService {
         }
         ObjectNode data;
         try {
-            data = EntityDataValidator.data(typeTree.path("fields"), values);
+            data = EntityDataValidator.data(typeTree(projectId, typeKey, typeVersion).path("fields"), values,
+                    links.in(projectId));
         } catch (EntityDataValidator.Invalid invalid) {
-            throw new ProcessEngineException("The entity of type '" + binding.typeKey()
-                    + "' cannot be sealed: " + invalid.getMessage());
+            throw new ProcessEngineException("The entity of type '" + typeKey + "' cannot be sealed: "
+                    + (activityId == null ? invalid.getMessage() : withoutPii(type.document(), invalid)));
         }
-
         String businessKey = businessKey(projectId, type.document(), data, instance);
         Integer clash = jdbc.queryForObject("SELECT COUNT(*) FROM entities WHERE project_id = ? AND type_key = ?"
-                + " AND business_key = ?", Integer.class, projectId, binding.typeKey(), businessKey);
+                + " AND business_key = ?", Integer.class, projectId, typeKey, businessKey);
         if (clash != null && clash > 0) {
-            throw new ProcessEngineException("An entity of type '" + binding.typeKey() + "' with business key '"
+            throw new ProcessEngineException("An entity of type '" + typeKey + "' with business key '"
                     + businessKey + "' already exists");
         }
+        return new Prepared(instance, deployment, activityId, type, mapping, data, businessKey);
+    }
 
+    /** The problems without the values of {@code pii} fields: an incident keeps this text in clear. */
+    private static String withoutPii(EntityTypeDocument type, EntityDataValidator.Invalid invalid) {
+        return invalid.problems().stream().map(problem -> {
+            String name = problem.split("[.:\\[]", 2)[0];
+            EntityTypeDocument.Field field = type.field(name);
+            return field != null && containsPii(field) && !problem.endsWith(": is required")
+                    ? name + ": does not match the Entity Type" : problem;
+        }).distinct().collect(java.util.stream.Collectors.joining("; "));
+    }
+
+    private Sealed write(Prepared prepared) {
+        ProcessInstance instance = prepared.instance();
+        String projectId = instance.getProjectId();
+        String typeKey = prepared.type().typeKey();
+        int typeVersion = prepared.type().version();
+        String businessKey = prepared.businessKey();
         String entityId = UUID.randomUUID().toString();
         Instant now = Instant.now();
-        Protected protectedData = protect(entityId, type.document(), data);
+        Protected protectedData = protect(entityId, prepared.type().document(), prepared.data());
         ObjectNode stored = protectedData.data();
 
         ObjectNode content = JSON.createObjectNode();
         content.put("format", EntityChain.CONTENT_FORMAT);
         ObjectNode entity = content.putObject("entity");
         entity.put("id", entityId);
-        entity.put("type", binding.typeKey());
-        entity.put("type_version", binding.typeVersion());
-        entity.put("type_sha256", type.schemaSha256());
+        entity.put("type", typeKey);
+        entity.put("type_version", typeVersion);
+        entity.put("type_sha256", prepared.type().schemaSha256());
         entity.put("business_key", businessKey);
         entity.put("version", 1);
         content.set("data", stored);
-        content.set("system", system(instance, deployment, now));
+        ObjectNode system = system(instance, prepared.deployment(), now);
+        if (prepared.activityId() != null) {
+            // The instance goes on: it has no end to sign yet.
+            system.remove("ended_at");
+            system.put("activity_id", prepared.activityId());
+        }
+        content.set("system", system);
         ObjectNode provenance = content.putObject("provenance");
         for (Iterator<String> names = stored.fieldNames(); names.hasNext();) {
             String name = names.next();
             ObjectNode field = provenance.putObject(name);
             field.put("source", "mapping");
-            field.put("expression", binding.mapping().get(name));
+            field.put("expression", prepared.mapping().get(name));
             field.put("instance_id", instance.getId());
         }
 
@@ -139,23 +201,25 @@ public class EntitySealService {
         Timestamp at = Timestamp.from(now);
 
         jdbc.update("INSERT INTO entities (id, project_id, type_key, business_key, status, head_version,"
-                + " created_by_instance_id, created_at, updated_at, row_version) VALUES (?, ?, ?, ?, 'ACTIVE', 1,"
-                + " ?, ?, ?, 0)", entityId, projectId, binding.typeKey(), businessKey, instance.getId(), at, at);
+                + " created_by_instance_id, created_by_activity_id, created_at, updated_at, row_version)"
+                + " VALUES (?, ?, ?, ?, 'ACTIVE', 1, ?, ?, ?, ?, 0)", entityId, projectId, typeKey, businessKey,
+                instance.getId(), prepared.activityId(), at, at);
         if (protectedData.wrappedKey() != null) {
             jdbc.update("INSERT INTO entity_data_keys (entity_id, project_id, dek_enc, created_at) VALUES (?, ?, ?, ?)",
                     entityId, projectId, protectedData.wrappedKey(), at);
         }
         EntityVersionWriter.Written written = versions.write(new EntityVersionWriter.Version(entityId, projectId,
-                binding.typeKey(), binding.typeVersion(), 1, content, null, instance.getId(), null, null, actor, now));
+                typeKey, typeVersion, 1, content, null, instance.getId(), null, null, actor, now));
         String chainSha = written.chainSha256();
         jdbc.update("INSERT INTO entity_links (project_id, entity_id, version, instance_id, activity_id, role,"
-                + " attached_at) VALUES (?, ?, 1, ?, NULL, 'CREATED_BY', ?)", projectId, entityId, instance.getId(), at);
+                + " attached_at) VALUES (?, ?, 1, ?, ?, 'CREATED_BY', ?)", projectId, entityId, instance.getId(),
+                prepared.activityId(), at);
 
         // Downstream systems learn of the entity from the outbox, never its field values.
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("entityId", entityId);
-        event.put("typeKey", binding.typeKey());
-        event.put("typeVersion", binding.typeVersion());
+        event.put("typeKey", typeKey);
+        event.put("typeVersion", typeVersion);
         event.put("businessKey", businessKey);
         event.put("version", 1);
         event.put("chainSha256", chainSha);
@@ -163,8 +227,6 @@ public class EntitySealService {
         event.put("processInstanceId", instance.getId());
         event.put("processKey", instance.getDefinition().getId());
         outbox.enqueue(CREATED_EVENT, "entity", entityId, projectId, event);
-        history.record("ENTITY_SEALED", instance, null, Map.of("entityId", entityId, "typeKey", binding.typeKey(),
-                "businessKey", businessKey, "version", 1, "chainSha256", chainSha));
         return new Sealed(entityId, businessKey, 1, chainSha);
     }
 
@@ -185,7 +247,8 @@ public class EntitySealService {
     }
 
     private boolean sealed(String instanceId) {
-        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM entities WHERE created_by_instance_id = ?",
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM entities WHERE created_by_instance_id = ?"
+                + " AND created_by_activity_id IS NULL",
                 Integer.class, instanceId);
         return count != null && count > 0;
     }

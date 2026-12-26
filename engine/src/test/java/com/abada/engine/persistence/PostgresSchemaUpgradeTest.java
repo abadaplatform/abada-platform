@@ -38,7 +38,7 @@ class PostgresSchemaUpgradeTest {
                 .load();
         assertThat(latest.migrate().success).isTrue();
         assertThat(latest.validateWithResult().validationSuccessful).isTrue();
-        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("50");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("51");
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
@@ -81,6 +81,18 @@ class PostgresSchemaUpgradeTest {
              var columns = connection.getMetaData().getColumns(null, schema, "process_definitions",
                      "entity_binding")) {
             assertThat(columns.next()).isTrue();
+        }
+        // V51: steps that create an entity; a completion still seals one at most.
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var columns = connection.getMetaData().getColumns(null, schema, "process_definitions",
+                     "entity_creates")) {
+            assertThat(columns.next()).isTrue();
+        }
+        try (var connection = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+             var indexes = connection.getMetaData().getIndexInfo(null, schema, "entities", true, false)) {
+            assertThat(indexNames(indexes)).contains("uk_entities_sealed_by").doesNotContain("uk_entities_created_by");
         }
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());

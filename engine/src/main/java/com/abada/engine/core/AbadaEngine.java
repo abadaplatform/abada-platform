@@ -306,7 +306,8 @@ public class AbadaEngine {
             }
             ProcessDefinitionEntity persisted = saveProcessDefinition(parseResult, schema, projectId, toolBindings,
                     callTargets.toJson(calls.targets()), formSnapshots.toJson(forms.snapshots()),
-                    entityBindings.toJson(entity.binding()), gitSource);
+                    entityBindings.toJson(entity.binding()), entityBindings.createsToJson(entity.creates()),
+                    gitSource);
             historyService.record("PROCESS_DEFINITION_DEPLOYED", null, definition.getId(), null,
                     Map.of("deploymentId", persisted.getDeploymentId(), "version", persisted.getVersion(),
                             "projectId", projectId));
@@ -2729,12 +2730,12 @@ public class AbadaEngine {
 
     private ProcessDefinitionEntity saveProcessDefinition(BpmnParseResult parseResult, DefinitionSchema schema,
             String projectId) {
-        return saveProcessDefinition(parseResult, schema, projectId, null, null, null, null, null);
+        return saveProcessDefinition(parseResult, schema, projectId, null, null, null, null, null, null);
     }
 
     private ProcessDefinitionEntity saveProcessDefinition(BpmnParseResult parseResult, DefinitionSchema schema,
             String projectId, String toolBindings, String pinnedCalls, String pinnedForms, String entityBinding,
-            com.abada.engine.core.versioning.DeploymentSource source) {
+            String entityCreates, com.abada.engine.core.versioning.DeploymentSource source) {
         ParsedProcessDefinition definition = parseResult.definition();
         String checksum = sha256(definition.getRawXml());
         ProcessDefinitionEntity latest = persistenceService
@@ -2745,7 +2746,8 @@ public class AbadaEngine {
                 && java.util.Objects.equals(toolBindings, latest.getToolBindings())
                 && java.util.Objects.equals(pinnedCalls, latest.getCallTargets())
                 && java.util.Objects.equals(pinnedForms, latest.getFormSnapshots())
-                && java.util.Objects.equals(entityBinding, latest.getEntityBinding())) {
+                && java.util.Objects.equals(entityBinding, latest.getEntityBinding())
+                && java.util.Objects.equals(entityCreates, latest.getEntityCreates())) {
             return latest;
         }
         ProcessDefinitionEntity entity = new ProcessDefinitionEntity();
@@ -2765,6 +2767,7 @@ public class AbadaEngine {
         entity.setCallTargets(pinnedCalls);
         entity.setFormSnapshots(pinnedForms);
         entity.setEntityBinding(entityBinding);
+        entity.setEntityCreates(entityCreates);
         entity.setDeployedBy(IdentityContext.get().map(Identity::username).orElse(null));
         if (source != null) {
             entity.setSourceRepository(source.repository());

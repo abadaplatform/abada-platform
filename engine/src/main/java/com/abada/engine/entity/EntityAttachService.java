@@ -3,6 +3,8 @@ package com.abada.engine.entity;
 import com.abada.engine.core.ActivityHistoryService;
 import com.abada.engine.core.EntityAttacher;
 import com.abada.engine.core.ProcessInstance;
+import com.abada.engine.core.exception.ProcessEngineException;
+import com.abada.engine.core.model.EntityCreateMeta;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,7 +23,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Attaches sealed Business Entities to instances in read mode (ADR-004
- * decision 8, task B3), at start or at an {@code entity-attach} node. The
+ * decision 8, task B3), at start or at an {@code entity-attach} node, and
+ * hands over the ones {@code entity-create} nodes seal. The
  * version is pinned when it is read: {@code entity_links} keeps it as
  * {@code READ_BY}, so a later version never changes what the instance saw.
  *
@@ -36,74 +39,134 @@ public class EntityAttachService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String READ_BY = "READ_BY";
+    private static final String CREATED_BY = "CREATED_BY";
 
     /**
-     * An entity version an instance read. {@code activityId} is null when it was
-     * attached at start; {@code headVersion} is the entity's version today.
+     * An entity version an instance read, or created at a step. {@code activityId}
+     * is null when it was attached at start; {@code headVersion} is the entity's version today.
      */
     public record AttachedEntity(String entityId, String typeKey, String businessKey, int version, int headVersion,
             String activityId, Instant attachedAt) {}
 
     private final EntityReader entities;
+    private final EntitySealService seals;
     private final ActivityHistoryService history;
     private final JdbcTemplate jdbc;
 
-    public EntityAttachService(EntityReader entities, ActivityHistoryService history, JdbcTemplate jdbc) {
+    public EntityAttachService(EntityReader entities, EntitySealService seals, ActivityHistoryService history,
+            JdbcTemplate jdbc) {
+        this.seals = seals;
         this.entities = entities;
         this.history = history;
         this.jdbc = jdbc;
     }
 
-    /** Attaches the head version of the project's entities, in the caller's transaction. */
+    /**
+     * Attaches the current version of the project's entities, or the one a link
+     * names, and creates new ones, in the caller's transaction.
+     */
     public EntityAttacher current(String projectId) {
-        return (typeKey, businessKey) -> {
-            EntityReader.EntitySummary entity = find(projectId, typeKey, businessKey);
-            return pinned(projectId, entity, entity.headVersion());
+        return new EntityAttacher() {
+            @Override
+            public Attached attach(String typeKey, String businessKey, Integer version) {
+                EntityReader.EntitySummary entity = find(projectId, typeKey, businessKey);
+                return pinned(projectId, entity, version == null ? entity.headVersion() : version);
+            }
+
+            @Override
+            public Attached create(ProcessInstance instance, EntityCreateMeta node) {
+                EntitySealService.Sealed sealed;
+                try {
+                    sealed = seals.create(instance, node.id());
+                } catch (ProcessEngineException refused) {
+                    throw new RefusedException(refused.getMessage());
+                }
+                return pinned(projectId, entities.find(projectId, sealed.entityId()).orElseThrow(), 1);
+            }
         };
     }
 
     /**
      * Attaches the versions {@code instanceId} read, in the order it read them;
      * the last one answers any further read. An entity it never read is refused:
-     * a replay does not guess what the process would have seen.
+     * a replay does not guess what the process would have seen. A step that
+     * creates an entity gets the one the original created there; nothing is sealed.
      */
     public EntityAttacher replay(String projectId, String instanceId) {
         Map<String, Deque<Integer>> versions = new HashMap<>();
         for (AttachedEntity read : attached(projectId, instanceId)) {
             versions.computeIfAbsent(read.entityId(), id -> new ArrayDeque<>()).add(read.version());
         }
-        return (typeKey, businessKey) -> {
-            EntityReader.EntitySummary entity = find(projectId, typeKey, businessKey);
-            Deque<Integer> read = versions.get(entity.id());
-            if (read == null) {
-                throw new EntityAttacher.RefusedException("the original instance did not read entity '" + businessKey
-                        + "' of type '" + typeKey + "'");
+        Map<String, Deque<String>> created = new HashMap<>();
+        for (AttachedEntity entity : created(projectId, instanceId)) {
+            created.computeIfAbsent(entity.activityId(), id -> new ArrayDeque<>()).add(entity.entityId());
+        }
+        return new EntityAttacher() {
+            @Override
+            public Attached attach(String typeKey, String businessKey, Integer version) {
+                EntityReader.EntitySummary entity = find(projectId, typeKey, businessKey);
+                Deque<Integer> read = versions.get(entity.id());
+                if (read == null) {
+                    throw new RefusedException("the original instance did not read entity '" + businessKey
+                            + "' of type '" + typeKey + "'");
+                }
+                return pinned(projectId, entity, read.size() > 1 ? read.poll() : read.peek());
             }
-            return pinned(projectId, entity, read.size() > 1 ? read.poll() : read.peek());
+
+            @Override
+            public Attached create(ProcessInstance instance, EntityCreateMeta node) {
+                Deque<String> ids = created.getOrDefault(node.id(), new ArrayDeque<>());
+                EntityReader.EntitySummary entity = ids.isEmpty() ? null
+                        : entities.find(projectId, ids.poll()).orElse(null);
+                if (entity == null || !entity.typeKey().equals(node.typeKey())) {
+                    throw new RefusedException("the original instance created no entity of type '" + node.typeKey()
+                            + "' at this step");
+                }
+                return pinned(projectId, entity, 1);
+            }
         };
     }
 
-    /** Writes the lineage and the audit entry of what the instance attached in this command. */
+    /** Writes the lineage and the audit entry of what the instance attached or created in this command. */
     public void record(ProcessInstance instance) {
         for (ProcessInstance.EntityRead read : instance.takeEntityReads()) {
             EntityAttacher.Attached attached = read.attached();
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("entityId", attached.entityId());
+            details.put("typeKey", attached.typeKey());
+            details.put("businessKey", attached.businessKey());
+            details.put("version", attached.version());
+            if (read.created()) {
+                // Its lineage was written with the seal.
+                details.put("chainSha256", jdbc.queryForObject("SELECT chain_sha256 FROM entity_versions"
+                        + " WHERE entity_id = ? AND version = 1", String.class, attached.entityId()));
+                history.record("ENTITY_SEALED", instance, read.activityId(), details);
+                continue;
+            }
             jdbc.update("INSERT INTO entity_links (project_id, entity_id, version, instance_id, activity_id, role,"
                     + " attached_at) VALUES (?, ?, ?, ?, ?, ?, ?)", instance.getProjectId(), attached.entityId(),
                     attached.version(), instance.getId(), read.activityId(), READ_BY, Timestamp.from(Instant.now()));
-            history.record(ATTACHED_EVENT, instance, read.activityId(), Map.of("entityId", attached.entityId(),
-                    "typeKey", attached.typeKey(), "businessKey", attached.businessKey(),
-                    "version", attached.version()));
+            history.record(ATTACHED_EVENT, instance, read.activityId(), details);
         }
     }
 
     /** What an instance read, oldest first. */
     public List<AttachedEntity> attached(String projectId, String instanceId) {
+        return linked(projectId, instanceId, READ_BY, "");
+    }
+
+    /** What an instance created at its {@code entity-create} steps, oldest first; not what its completion sealed. */
+    public List<AttachedEntity> created(String projectId, String instanceId) {
+        return linked(projectId, instanceId, CREATED_BY, " AND l.activity_id IS NOT NULL");
+    }
+
+    private List<AttachedEntity> linked(String projectId, String instanceId, String role, String condition) {
         return jdbc.query("SELECT l.entity_id, e.type_key, e.business_key, l.version, e.head_version, l.activity_id,"
                 + " l.attached_at FROM entity_links l JOIN entities e ON e.id = l.entity_id"
-                + " WHERE l.project_id = ? AND l.instance_id = ? AND l.role = ? ORDER BY l.id",
+                + " WHERE l.project_id = ? AND l.instance_id = ? AND l.role = ?" + condition + " ORDER BY l.id",
                 (row, index) -> new AttachedEntity(row.getString(1), row.getString(2), row.getString(3),
                         row.getInt(4), row.getInt(5), row.getString(6), row.getTimestamp(7).toInstant()),
-                projectId, instanceId, READ_BY);
+                projectId, instanceId, role);
     }
 
     /** The business key an instance started on, when it started on an entity of this type. */
