@@ -1,3 +1,4 @@
+import type { AplValidationIssue } from '@/api/apl';
 import { stringifyAPLYaml, workflowToAPL } from '@/lib/apl/parser';
 import { WorkflowFile } from '@/types';
 
@@ -18,6 +19,8 @@ export interface DeploymentResult {
   deploymentId: string;
   version: number;
   schemaType?: 'APL_NATIVE' | 'BPMN_XML';
+  /** Warnings of the deployment itself, such as a form field that may leave the entity without a value. */
+  validationIssues?: AplValidationIssue[];
 }
 
 export interface InstanceQuery {
@@ -218,6 +221,10 @@ export interface ProcessDefinitionDTO {
   version: number;
   schemaType: 'APL_NATIVE' | 'BPMN_XML';
   createdAt?: string;
+  /** On a deployment response: the warnings recorded when it was compiled. */
+  validationIssues?: AplValidationIssue[];
+  /** The Business Entity fields this version fills, by its mapping or by linked task forms. */
+  entityFields?: string[];
 }
 
 export interface EngineInfoResponse {

@@ -58,6 +58,12 @@ export interface FormField {
   multiple?: boolean;
   /** For `file`: the largest file in bytes; the engine's own cap still applies. */
   maxSize?: number;
+  /** The field of the form's `entityType` this field fills; it takes that field's rules (`lib/forms/entityLink.ts`). */
+  entityField?: string;
+  /** Added from the linked entity field, never written by hand: a pattern found anywhere in the value. */
+  entityPattern?: string;
+  /** Added from the linked entity field: whole numbers only. */
+  integer?: boolean;
 }
 
 export interface FormCell {
@@ -85,6 +91,8 @@ export interface FormLayout {
 
 export interface FormSchema {
   title?: string;
+  /** Key of the Entity Type the linked fields belong to. */
+  entityType?: string;
   fields: FormField[];
   layout?: FormLayout;
 }
@@ -300,7 +308,7 @@ function layoutProblems(layout: FormLayout, fieldIds: Set<string>): string[] {
 // ---- submission checks (the engine's completion rules) -------------------------------------------------
 
 export type FormRule = 'required' | 'type' | 'format' | 'pattern' | 'minLength' | 'maxLength' | 'min' | 'max'
-  | 'option' | 'decimals' | 'not_submittable'
+  | 'option' | 'decimals' | 'integer' | 'not_submittable'
   | 'file_unknown' | 'file_not_pending' | 'file_size' | 'file_type' | 'file_total';
 
 export interface FormViolation {
@@ -347,12 +355,20 @@ export function ruleBroken(field: FormField, value: unknown): FormRule | null {
           return 'pattern';
         }
       }
+      if (field.entityPattern) {
+        try {
+          if (!new RegExp(field.entityPattern, 'u').test(value)) return 'pattern';
+        } catch {
+          // The engine checks it; a pattern this browser cannot read must not block the person.
+        }
+      }
       return null;
     }
     case 'number': case 'currency': {
       if (typeof value !== 'number' || !Number.isFinite(value)) return 'type';
       if (typeof field.min === 'number' && value < field.min) return 'min';
       if (typeof field.max === 'number' && value > field.max) return 'max';
+      if (field.integer && !Number.isInteger(value)) return 'integer';
       if (field.type === 'currency') {
         const text = String(value);
         const decimals = text.includes('e-') ? Number(text.split('e-')[1]) : (text.split('.')[1] ?? '').length;
@@ -453,6 +469,7 @@ export function ruleMessage(field: FormField, rule: FormRule): string {
       ? `On or before ${field.max}` : `At most ${unit(field.max)}`;
     case 'option': return 'Choose one of the listed options';
     case 'decimals': return `At most ${currencyScale(field.currency)} decimals`;
+    case 'integer': return `${label} must be a whole number`;
     case 'not_submittable': return `${label} is shown only`;
     case 'file_unknown': case 'file_not_pending': return `Upload the file for ${label} again`;
     case 'file_size': return `A file in ${label} is too large`;

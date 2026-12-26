@@ -170,9 +170,9 @@ export interface APLMetadata {
      */
     seal_on?: 'end';
     /**
-     * Entity field name to an expression over the instance variables, e.g. ${applicant.name}.
+     * Entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
      */
-    mapping: {
+    mapping?: {
       [k: string]: string;
     };
   };

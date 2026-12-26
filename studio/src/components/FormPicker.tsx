@@ -155,6 +155,7 @@ export const FormPicker: React.FC<FormPickerProps> = ({ projectId, value, onChan
 
       {showCreate && (
         <FormEditor
+          projectId={projectId}
           initialSchema={emptyFormSchema()}
           location="new form in forms/"
           saving={creating}

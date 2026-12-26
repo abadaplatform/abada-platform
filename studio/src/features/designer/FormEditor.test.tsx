@@ -4,6 +4,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FormEditor } from './FormEditor';
 import { FormSchema } from '@/features/inbox/formSchema';
+import { ProjectAPI } from '@/api/projects';
+import { b64of } from '@/lib/forms/formResource';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -101,6 +103,84 @@ describe('FormEditor', () => {
     const preview = document.body.querySelector('[data-density]') as HTMLElement;
     expect(preview.dataset.layout).toBe('mobile');
     expect(document.body.querySelector('#field-name')).not.toBeNull();
+    unmount();
+  });
+});
+
+const CUSTOMER = `version: abada.io/v1
+kind: EntityType
+metadata: { key: customer, name: Customer }
+business_key: { template: "C-\${seq:6}" }
+fields:
+  - { name: name, type: string, required: true, min_length: 3, classification: pii }
+  - { name: country, type: string, required: true, pattern: "^[A-Z]{2}$" }
+  - { name: risk, type: enum, enum: [low, high] }
+  - { name: address, type: object, fields: [{ name: city, type: string }] }
+`;
+
+describe('FormEditor linked to an entity type', () => {
+  const openLinked = async (initialSchema: FormSchema) => {
+    vi.spyOn(ProjectAPI, 'tree').mockResolvedValue([{ id: 'r', kind: 'FOLDER', name: 'resources', children: [
+      { id: 't', kind: 'RESOURCE', status: 'ENTITY_TYPE', name: 'customer.entity.yaml', children: [] }] }] as never);
+    vi.spyOn(ProjectAPI, 'getResource').mockResolvedValue({ contentBase64: b64of(CUSTOMER) } as never);
+    const onSave = vi.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<FormEditor projectId="p" initialSchema={initialSchema} onSave={onSave} onClose={vi.fn()} location="forms/x.json" />);
+    });
+    return { onSave, unmount: () => act(() => root.unmount()) };
+  };
+  const choose = (id: string, value: string) => act(() => {
+    const select = document.body.querySelector(id) as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const entityField = (name: string) => Array.from(document.body.querySelectorAll('[aria-label="Fields of Customer"] button'))
+    .find((candidate) => candidate.textContent?.includes(name)) as HTMLButtonElement;
+  const saved = (onSave: ReturnType<typeof vi.fn>): FormSchema => {
+    act(() => { button('Save form').click(); });
+    return onSave.mock.calls[0][0] as FormSchema;
+  };
+
+  it('links the fields of the chosen type without copying their rules', async () => {
+    const { onSave, unmount } = await openLinked(schema);
+    choose('#form-entity-type', 'customer');
+    act(() => { entityField('name').click(); });
+    act(() => { entityField('country').click(); });
+    act(() => { entityField('risk').click(); });
+    expect(document.body.querySelector('[aria-label="Properties"]')?.textContent).toContain('one of: low, high');
+    act(() => { entityField('address').click(); });
+    expect(document.body.textContent).not.toContain('problem');
+    const form = saved(onSave);
+    expect(form.entityType).toBe('customer');
+    expect(form.fields).toEqual([
+      { ...schema.fields[0], entityField: 'name' }, schema.fields[1],
+      { id: 'country', type: 'string', label: 'Country', required: true, entityField: 'country' },
+      { id: 'risk', type: 'select', label: 'Risk', entityField: 'risk' }]);
+    unmount();
+  });
+
+  it('previews the choices the entity gives', async () => {
+    const { unmount } = await openLinked({ entityType: 'customer', fields: [{ id: 'risk', type: 'select', label: 'Risk', entityField: 'risk' }] });
+    act(() => { button('Preview').click(); });
+    expect(Array.from(document.body.querySelectorAll('#field-risk option')).map((option) => option.textContent)).toEqual(['Select…', 'low', 'high']);
+    unmount();
+  });
+
+  it('shows a contradiction before anyone deploys', async () => {
+    const { unmount } = await openLinked({ entityType: 'customer',
+      fields: [{ id: 'country', type: 'select', label: 'Country', options: ['CD', 'Belgium'], entityField: 'country' }] });
+    expect(document.body.textContent).toContain('1 problem');
+    expect(document.body.textContent).toContain("'Country' offers 'Belgium'");
+    unmount();
+  });
+
+  it('unlinks one field and keeps its choices', async () => {
+    const { onSave, unmount } = await openLinked({ entityType: 'customer', fields: [{ id: 'risk', type: 'select', label: 'Risk', entityField: 'risk' }] });
+    choose('#prop-entity-field', '');
+    expect(saved(onSave).fields).toEqual([{ id: 'risk', type: 'select', label: 'Risk', options: ['low', 'high'] }]);
     unmount();
   });
 });

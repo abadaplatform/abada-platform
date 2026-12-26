@@ -1,6 +1,7 @@
 import { config } from '@/config/runtime';
 import { apiError, authenticatedFetch } from '@/api/authenticatedFetch';
 import { aplToWorkflow, parseAPLYaml, stringifyAPLYaml, workflowToAPL } from '@/lib/apl/parser';
+import type { AplValidationIssue } from '@/api/apl';
 import { WorkflowFile } from '@/types';
 import type { DeploymentResult, ProcessDefinitionDTO } from '@/api/engine';
 
@@ -146,6 +147,16 @@ export class ProjectImportConflictError extends Error {
   constructor(message: string, readonly conflicts: { path: string; reason: string }[]) {
     super(message);
     this.name = 'ProjectImportConflictError';
+  }
+}
+
+/** A deployment the engine refused after its checks: the message gives the first reason, `issues` all of them. */
+export class DeploymentRefusedError extends Error {
+  constructor(readonly issues: AplValidationIssue[]) {
+    const errors = issues.filter((issue) => issue.severity === 'ERROR');
+    const more = errors.length > 1 ? ` (and ${errors.length - 1} more; see the log panel)` : '';
+    super(`Deployment refused: ${(errors[0] ?? issues[0]).message}${more}`);
+    this.name = 'DeploymentRefusedError';
   }
 }
 
@@ -312,15 +323,22 @@ export class ProjectAPI {
     if (!workflow.documentId || workflow.revision === undefined) {
       throw new Error('Save the process in the project before deploying');
     }
-    const deployed = await authenticatedFetch(`${this.BASE}/${projectId}/documents/${workflow.documentId}/deploy`, {
+    const response = await authenticatedFetch(`${this.BASE}/${projectId}/documents/${workflow.documentId}/deploy`, {
       method: 'POST', headers: { ...headers(), 'If-Match': String(workflow.revision) },
-    }).then(checked<ProcessDefinitionDTO>);
+    });
+    if (response.status === 400) {
+      const payload = await response.clone().json().catch(() => null) as
+        { details?: { issues?: AplValidationIssue[] } } | null;
+      if (payload?.details?.issues?.length) throw new DeploymentRefusedError(payload.details.issues);
+    }
+    const deployed = await checked<ProcessDefinitionDTO>(response);
     return {
       projectId: deployed.projectId,
       processKey: deployed.id,
       deploymentId: deployed.deploymentId,
       version: deployed.version,
       schemaType: deployed.schemaType,
+      validationIssues: deployed.validationIssues,
     };
   }
 

@@ -2,7 +2,7 @@ import { parse } from 'yaml';
 import type { ProcessDefinitionDTO } from '@/api/engine';
 import type { EntityTypeModel } from './entityTypeModel';
 
-/** A deployed process that builds entities of a type, and the fields it maps. */
+/** A deployed process that builds entities of a type, and the fields it fills. */
 export interface EntityTypeUse {
   processKey: string;
   name: string;
@@ -22,7 +22,9 @@ export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string)
       const entity = parse(definition.bpmnXml)?.metadata?.entity;
       if (entity?.type !== typeKey) return [];
       return [{ processKey: definition.id, name: definition.name || definition.id, version: definition.version,
-        fields: Object.keys(entity.mapping ?? {}) }];
+
+        // Linked task forms fill fields the source does not map; only the engine knows them all.
+        fields: definition.entityFields ?? Object.keys(entity.mapping ?? {}) }];
     } catch {
       return [];
     }

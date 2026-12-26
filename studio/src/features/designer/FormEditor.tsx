@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m } from 'motion/react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, LayoutTemplate, Monitor, Plus, Redo2, Save, Smartphone,
+  AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, LayoutTemplate, Link2, Monitor, Plus, Redo2, Save, Smartphone,
   Trash2, Undo2, X,
 } from 'lucide-react';
 import {
@@ -13,11 +13,14 @@ import { renderMarkdown } from '@/features/inbox/formControlHelpers';
 import { backdrop, modal, useMotionVariants } from '@/lib/motion';
 import { isEditableTarget, undoShortcut } from '@/lib/history/shortcuts';
 import {
-  addField, addSection, maxSpan, moveField, nudgeField, removeField, removeSection, setSpan, setStepStarts, shiftInRow,
+  addEntityField, addField, addSection, maxSpan, moveField, nudgeField, removeField, removeSection, setEntityType, setSpan, setStepStarts, shiftInRow,
   stepStarts, updateField, updateSection, withLayout,
 } from './form/formModel';
 import { useFormHistory } from './form/useFormHistory';
 import { FormProperties, Selection } from './form/FormProperties';
+import { EntityFieldPalette } from './form/EntityFieldPalette';
+import { DRAG_ENTITY, useProjectEntityTypes } from './form/projectEntityTypes';
+import { linkForm } from '@/lib/forms/entityLink';
 import { Segmented, ToolButton } from './DesignerControls';
 
 export type { FormFieldType, FormField, FormSchema } from '@/features/inbox/formSchema';
@@ -29,6 +32,8 @@ interface FormEditorProps {
   saving?: boolean;
   /** Where the form lives, shown under the title (e.g. forms/loan-approval.json). */
   location?: string;
+  /** The project whose entity types the form can be linked to. */
+  projectId?: string;
 }
 
 interface PaletteItem {
@@ -86,7 +91,7 @@ const Ghost: React.FC<{ field: FormField }> = ({ field }) => {
  * real task form at desktop or phone width. Esc closes, with a guard when
  * there are unsaved changes.
  */
-export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, onClose, saving = false, location }) => {
+export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, onClose, saving = false, location, projectId }) => {
   const initial = useMemo(() => withLayout(initialSchema ?? { title: 'New form', fields: [] }), [initialSchema]);
   const history = useFormHistory(initial);
   const { schema } = history;
@@ -103,7 +108,12 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
   const backdropVariants = useMotionVariants(backdrop);
 
   const dirty = JSON.stringify(schema) !== savedJson;
-  const problems = useMemo(() => formProblems(schema), [schema]);
+  const { types, failed: typesFailed } = useProjectEntityTypes(projectId);
+  // What a deployment would pin: linked fields with the rules of their entity fields.
+  const linked = useMemo(() => linkForm(schema, types), [schema, types]);
+  const problems = useMemo(() => (schema.entityType && types === null ? []
+    : [...linked.problems.map((problem) => problem.message), ...formProblems(linked.schema)]), [linked, schema.entityType, types]);
+  const entityType = types?.find((type) => type.key === schema.entityType);
   const sections = schema.layout?.sections ?? [];
   const steps = schema.layout?.steps;
   const starts = stepStarts(schema);
@@ -188,18 +198,26 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
     if (cell && document.activeElement?.closest('[data-form-cell]')) cell.focus();
   }, [schema, selection]);
 
+  const selectedSection = (): number => (selection
+    ? Math.max(0, sections.findIndex((candidate) => selection.kind === 'section'
+      ? candidate.id === selection.id
+      : candidate.rows.some((cells) => cells.some((cell) => cellField(cell) === selection.id))))
+    : sections.length - 1);
+
+  const addLinked = (name: string, section?: number, row?: number) => {
+    if (!entityType) return;
+    const result = addEntityField(schema, entityType, name, section ?? selectedSection(), row ?? -1);
+    history.set(result.schema);
+    if (result.id) setSelection({ kind: 'field', id: result.id });
+  };
+
   const add = (type: FormFieldType, section?: number, row?: number) => {
     const item = PALETTE.flatMap((group) => group.items).find((candidate) => candidate.type === type);
     if (item?.disabled) {
       flash(item.disabled);
       return;
     }
-    const targetSection = section ?? (selection
-      ? Math.max(0, sections.findIndex((candidate) => selection.kind === 'section'
-        ? candidate.id === selection.id
-        : candidate.rows.some((cells) => cells.some((cell) => cellField(cell) === selection.id))))
-      : sections.length - 1);
-    const result = addField(schema, type, targetSection, row ?? -1);
+    const result = addField(schema, type, section ?? selectedSection(), row ?? -1);
     history.set(result.schema);
     setSelection({ kind: 'field', id: result.id });
   };
@@ -212,6 +230,11 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
       add(type, section, row);
       return;
     }
+    const entityField = event.dataTransfer.getData(DRAG_ENTITY);
+    if (entityField) {
+      addLinked(entityField, section, row);
+      return;
+    }
     const id = event.dataTransfer.getData(DRAG_MOVE);
     if (!id) return;
     const next = moveField(schema, id, section, row);
@@ -222,7 +245,7 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
 
   const dropProps = (key: string, section: number, row: number) => ({
     onDragOver: (event: React.DragEvent) => {
-      if (!event.dataTransfer.types.includes(DRAG_NEW) && !event.dataTransfer.types.includes(DRAG_MOVE)) return;
+      if (![DRAG_NEW, DRAG_MOVE, DRAG_ENTITY].some((type) => event.dataTransfer.types.includes(type))) return;
       event.preventDefault();
       if (dropTarget !== key) setDropTarget(key);
     },
@@ -300,6 +323,11 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
                           <div className="flex min-w-0 items-center gap-1 text-[11.5px] font-semibold text-linen">
                             <span className="truncate">{field.label || field.id}</span>
                             {field.required && <span className="text-desert-rose">*</span>}
+                            {field.entityField && (
+                              <span title={`Fills ${schema.entityType}.${field.entityField}`} className="shrink-0 text-amethyst">
+                                <Link2 className="h-3 w-3" aria-label={`Fills ${schema.entityType}.${field.entityField}`} />
+                              </span>
+                            )}
                             <span className="ml-auto shrink-0 font-mono text-[9.5px] font-normal text-sand-dim">{field.type}</span>
                           </div>
                           <Ghost field={field} />
@@ -334,7 +362,7 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
 
   const preview = (
     <div className={`mx-auto rounded-lg border border-hairline bg-mocha p-4 ${mobile ? 'max-w-[390px]' : 'max-w-[1024px]'}`}>
-      <FormRenderer schema={schema} values={{ ...previewSample, ...previewValues }} onChange={setPreviewValues}
+      <FormRenderer schema={linked.schema} values={{ ...previewSample, ...previewValues }} onChange={setPreviewValues}
         width={mobile ? 358 : 990} showDensity />
     </div>
   );
@@ -386,6 +414,12 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
           )}
           <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)_280px] xl:grid-cols-[216px_minmax(0,1fr)_300px]">
             <aside aria-label="Field palette" className="overflow-y-auto border-b border-hairline bg-mocha-deep p-3 md:border-b-0 md:border-r">
+              {projectId && (
+                <EntityFieldPalette types={types} failed={typesFailed} schema={schema}
+                  onType={(key) => history.set(setEntityType(schema, key, types ?? []))}
+                  onAdd={(name) => addLinked(name)}
+                  onSelect={(id) => setSelection({ kind: 'field', id })} />
+              )}
               {PALETTE.map((group) => (
                 <div key={group.group} className="mb-3">
                   <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-moss">{group.group}</div>
@@ -417,7 +451,7 @@ export const FormEditor: React.FC<FormEditorProps> = ({ initialSchema, onSave, o
               {mode === 'design' ? canvas : preview}
             </main>
             <aside aria-label="Properties" className="overflow-y-auto border-t border-hairline bg-mocha-deep p-3 md:border-l md:border-t-0">
-              <FormProperties schema={schema} selection={selection}
+              <FormProperties schema={schema} selection={selection} entityType={entityType} effective={linked.schema}
                 onField={(id, patch, key) => {
                   history.set(updateField(schema, id, patch), key);
                   if (patch.id && patch.id !== id) setSelection({ kind: 'field', id: patch.id });
