@@ -24,6 +24,17 @@ has not applied yet. Databases first created by Hibernate before Flyway were
 baselined at version 1. Never edit a migration that has shipped; add a new
 versioned migration instead. Each release's notes list its migrations.
 
+### Upgrading to 1.2.1 (reserved worker topics)
+
+No migration. Topics starting with `abada:` are reserved for the accounts named
+in `ABADA_FIRST_PARTY_AGENT_USERNAME`. Compose derives the name from
+`ABADA_AGENT_OIDC_CLIENT_ID` the way Keycloak names a service account
+(`service-account-<client id>`). Set it yourself if your agent worker uses
+another identity provider, or a static token issued to another client;
+otherwise it is refused at startup with a 403 that names the account to add.
+After the upgrade, look for `reserved_topic_capability_ignored` in the engine
+log (see the [release notes](../release-notes/1.2.1-release-notes.md)).
+
 ### Upgrading to 1.1.0-rc.1 (V23 execution tokens)
 
 V23 adds the `process_tokens` table and a nullable `token_id` column to tasks,
