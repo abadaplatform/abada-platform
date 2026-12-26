@@ -246,6 +246,16 @@ flow:
   the bytes. The file appears as a chip in the instance's variables, and
   people who may see the instance download it through the engine. Details:
   [process files](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/process-files.md).
+- **Entity types.** An entity type says which fields a business entity has
+  (a customer file, a loan request), how it is numbered, and which processes
+  may change it. In the **Project** panel, point at `resources` and choose
+  **New entity type**: click or drag field types, mark personal data as `pii`,
+  build the business key from fields, text and a running number, and tick the
+  fields each change process may touch. The YAML is written beside it as you
+  go, and you can edit either side. **Preview** shows what a sealed entity
+  will hold. When a deployed process maps a field, the editor names that
+  process before you remove, rename or retype it. Details:
+  [entity types](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/entity-types.md).
 - **Project folder (export and import).** The **Project** panel header
   exports the project as a ZIP of plain files (processes as `*.apl.yaml`,
   forms as `forms/<formKey>.json`, Entity Types as `*.entity.yaml`, other

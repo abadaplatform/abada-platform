@@ -1,7 +1,7 @@
 # Entity Types (Business Entities, B1)
 
-Status: **engine side of B1 and B2 implemented** (resource kind, schema,
-rules, validation; processes in `create` mode seal entities, see
+Status: **B1 and the engine side of B2 implemented** (resource kind, schema,
+rules, validation, graphical editor in Studio; processes in `create` mode seal entities, see
 [`business-entities.md`](business-entities.md)). Attaching entities is B3,
 change requests are B4
 ([ADR-004](../adr/ADR-004-business-entities.md),
@@ -121,14 +121,38 @@ already used by another Entity Type of the project is an error;
 | `ABADA-ENTITY-002` | The document breaks a rule the schema cannot express (duplicate field, unknown field in a change process, business-key template, constraint on the wrong type). |
 | `ABADA-ENTITY-003` | Another Entity Type of the project already uses the key. |
 
+## Graphical editor in Studio
+
+In the **Project** panel, **New entity type** on `resources/` designs a type
+without writing YAML, and opening a `*.entity.yaml` file edits it. **Design**,
+**Split** (both side by side, the default on a wide screen), **Code** and
+**Preview** (a sample sealed entity) show one document:
+
+- The YAML text is the only state. A graphical change is written into it, and
+  lines it does not touch keep their bytes, comments included. A type opened
+  and saved without a change is stored unchanged.
+- A YAML edit that does not parse is kept as typed. The design shows the last
+  version that did and cannot be edited until the text is fixed.
+- The text is checked with `POST /v1/apl/validate` as it is edited; each
+  problem is shown on its field and on its line. A type with errors is not
+  sent for saving, and the engine checks again on every save.
+- Renaming a top-level field also renames it in the business key and the
+  change processes.
+- Removing, renaming or retyping a field that the current version of a
+  deployed process maps asks first and names the process. This is a guard in
+  the editor, not an engine rule: deployed versions keep the type they pinned,
+  and the next deployment creates a new type version and checks the mapping.
+  Only changes that would stop that deployment are listed under the editor.
+
+In a Git-managed project the file opens read-only, as other files do.
+
 ## Not yet
 
-- A field used by a deployed process can still be deleted or retyped in the
-  draft; the next deployment then fails its mapping check. Refusing the edit
-  in the editor comes with the graphical editor.
 - A change process the type lists but the project has not deployed is a
   deployment warning (`ABADA-APL-ENTITY-003`), not an error, until change
   processes can run in `change` mode (B4).
-- The graphical Entity Type editor in Studio is the rest of B1. Types are
-  exported and imported with the project folder
-  ([`project-folder.md`](project-folder.md)).
+- Moving a field into another object is a YAML edit; the graphical editor
+  reorders a field among its neighbours.
+
+Types are exported and imported with the project folder
+([`project-folder.md`](project-folder.md)).

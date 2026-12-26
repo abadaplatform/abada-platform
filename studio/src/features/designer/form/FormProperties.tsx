@@ -5,6 +5,7 @@ import {
 } from '@/features/inbox/formSchema';
 import { visibilityProblem } from '@/features/inbox/visibility';
 import { locate, maxSpan, stepStarts } from './formModel';
+import { Prop, inputClass } from '../DesignerControls';
 
 export type Selection = { kind: 'field'; id: string } | { kind: 'section'; id: string } | null;
 
@@ -17,19 +18,6 @@ interface FormPropertiesProps {
   onStepStart: (sectionId: string, starts: boolean) => void;
   onRemoveSection: (id: string) => void;
 }
-
-const inputClass = 'h-7 w-full rounded-md border border-hairline bg-charcoal px-2 text-[12px] text-linen ' +
-  'focus:outline-none focus:border-mineral-teal';
-
-const Prop: React.FC<{ label: string; htmlFor?: string; hint?: React.ReactNode; children: React.ReactNode }> = ({
-  label, htmlFor, hint, children,
-}) => (
-  <div className="grid gap-1">
-    <label htmlFor={htmlFor} className="text-[11.5px] font-medium text-sand">{label}</label>
-    {children}
-    {hint && <div className="text-[10.5px] leading-snug text-sand-dim">{hint}</div>}
-  </div>
-);
 
 /** The variable name: a draft while typing, applied once it is valid and unused. */
 const VariableInput: React.FC<{ schema: FormSchema; field: FormField; onRename: (id: string) => void }> = ({ schema, field, onRename }) => {
