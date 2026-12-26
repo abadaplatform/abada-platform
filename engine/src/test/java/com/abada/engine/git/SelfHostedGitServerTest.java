@@ -225,6 +225,29 @@ class SelfHostedGitServerTest {
         assertThat(onTheServer()).contains("loan.v2");
     }
 
+    @Test
+    void anEmptyRepositoryGetsItsBranchOverHttpAndSsh() throws Exception {
+        studioProject();
+        String processes = jdbc.queryForObject("select id from project_folders where project_id = ? and name = ?",
+                String.class, project, "processes");
+        documents.create(project, "loan", "", apl("loan", "loan.v1"), processes, "loan.apl.yaml");
+        assertThatThrownBy(() -> links.link(project, https(AuthType.HTTPS_TOKEN, token)))
+                .satisfies(SelfHostedGitServerTest::refusedByTheServer).hasMessageContaining("repository is empty");
+        links.link(project, twoWay(https(AuthType.HTTPS_TOKEN, token)));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(git("log --format=%s main")).isEqualTo("Update " + LOAN + "\nInitial commit");
+        assertThat(onTheServer()).contains("loan.v1");
+
+        name = "empty-" + name;
+        api("POST", "/user/repos", "{\"name\":\"" + name + "\",\"private\":true}");
+        String writer = deployKey("empty-" + name, false);
+        register("empty-" + name, false);
+        links.link(project, twoWay(ssh("ssh://git@localhost:" + GITEA.getMappedPort(22) + "/dev/" + name + ".git",
+                writer)));
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(onTheServer()).contains("loan.v1");
+    }
+
     private static LinkRequest twoWay(LinkRequest request) {
         return new LinkRequest(request.repository(), request.branch(), request.authType(), request.username(),
                 request.secret(), request.pollIntervalSeconds(), request.replaceExisting(), Mode.TWO_WAY);

@@ -36,6 +36,14 @@ describe('GitLinkPanel', () => {
     expect(field(container, 'Access token').value).toBe('');
   });
 
+  it('says that an empty repository gets its branch, only when Studio may write to it', () => {
+    const container = render(<GitLinkPanel projectId="p1" link={{ linked: false }} canManage onChange={vi.fn()} />);
+    expect(container.textContent).toContain('A new, empty repository is fine');
+    click(container.querySelectorAll('input[name="git-sync-mode"]')[1]);
+    expect(container.textContent).not.toContain('A new, empty repository is fine');
+    expect(container.textContent).toContain('The branch must already exist');
+  });
+
   it('shows the webhook address, and the secret once', async () => {
     const container = render(<GitLinkPanel projectId="p1" link={linked} canManage onChange={vi.fn()} />);
     expect(byLabel(container, 'Webhook URL').textContent).toBe(`${window.location.origin}/api/v1/git-webhooks/w1`);

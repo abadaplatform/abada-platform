@@ -285,6 +285,57 @@ class PostgresTwoWayGitSyncTest {
     }
 
     @Test
+    void linkingAnEmptyRepositoryCreatesTheBranchThenSendsTheProject() throws Exception {
+        documents.create(project, "loan", "", apl("loan", "loan.studio"), node("processes"), "loan.apl.yaml");
+        assertThatThrownBy(() -> link(Mode.READ_ONLY)).isInstanceOf(ApiException.class)
+                .hasMessageContaining("repository is empty");
+        assertThat(repo.git.branchList().call()).as("a read-only link never writes").isEmpty();
+
+        // There is nothing in the branch to take instead of Studio's files.
+        links.link(project, new LinkRequest(repo.url(), GitFixture.BRANCH, AuthType.HTTPS_TOKEN, null, "token",
+                null, true, Mode.TWO_WAY));
+        RevCommit first = repo.pull();
+        assertThat(first.getParentCount()).isZero();
+        assertThat(first.getShortMessage()).isEqualTo("Initial commit");
+        assertThat(first.getAuthorIdent().getEmailAddress()).isEqualTo("owner@abada.invalid");
+        assertThat(audits("project.git.link")).singleElement().asString().contains("branchCreated");
+
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        assertThat(repo.pull().getParent(0).getName()).isEqualTo(first.getName());
+        assertThat(repo.read(LOAN)).contains("loan.studio");
+        assertThat(links.get(project).status()).isEqualTo(Status.SYNCED);
+    }
+
+    @Test
+    void aMissingBranchIsNotCreatedInARepositoryThatHoldsAnother() throws Exception {
+        repo.commit("First", Map.of(LOAN, apl("loan", "loan.v1")));
+        assertThatThrownBy(() -> links.link(project, new LinkRequest(repo.url(), "mian", AuthType.HTTPS_TOKEN, null,
+                "token", null, null, Mode.TWO_WAY))).isInstanceOf(ApiException.class)
+                .hasMessageContaining("'mian' does not exist");
+        assertThat(repo.git.branchList().call()).hasSize(1);
+        assertThat(links.get(project).linked()).isFalse();
+    }
+
+    @Test
+    void linkingAgainARepositoryThatWasRecreatedEmptyKeepsTheFilesOfStudio() throws Exception {
+        repo.commit("First", Map.of(LOAN, apl("loan", "loan.v1")));
+        link(Mode.TWO_WAY);
+        worker.runOnce("a");
+        repo.close();
+        org.springframework.util.FileSystemUtils.deleteRecursively(repo.directory);
+        repo = new GitFixture(Files.createDirectory(repo.directory));
+
+        assertThat(sync()).as("a branch that disappears is not created behind people's back")
+                .isEqualTo(Outcome.UNREACHABLE);
+        assertThat(repo.git.branchList().call()).isEmpty();
+        link(Mode.TWO_WAY);
+        assertThat(worker.runOnce("a")).isEqualTo(Outcome.SENT);
+        repo.pull();
+        assertThat(repo.read(LOAN)).contains("loan.v1");
+        assertThat(document("loan").getAplSource()).contains("loan.v1");
+    }
+
+    @Test
     void aCommitSentButNotRecordedIsRecognisedAndARaceIsNeverForced() throws Exception {
         String first = repo.commit("First", Map.of(LOAN, apl("loan", "loan.v1")));
         link(Mode.TWO_WAY);

@@ -136,7 +136,8 @@ public class GitLinkService {
 
     /**
      * Links the project, or changes its link. The branch is read once first, outside any transaction, so a wrong
-     * URL, branch or credential is refused here and the project stays as it was.
+     * URL, branch or credential is refused here and the project stays as it was. An empty repository gets the branch
+     * when Studio may write to it; a branch missing among others may be a typing error and is refused.
      */
     public GitLink link(String projectId, LinkRequest request) {
         ProjectGitLinkEntity existing = transactions.execute(status -> {
@@ -170,20 +171,35 @@ public class GitLinkService {
         }
 
         GitRemoteClient.Head head;
+        boolean branchCreated = false;
         try {
             // A new link accepts the server key it sees; saving the credential again accepts a changed one.
             boolean keepHostKey = sameRepository && blank(request.secret());
-            head = remotes.head(new GitRemoteClient.Remote(repository, branch, auth, username, secret,
-                    keepHostKey ? existing.getSshHostKey() : null));
-            if (mode == Mode.TWO_WAY) {
+            GitRemoteClient.Remote remote = new GitRemoteClient.Remote(repository, branch, auth, username, secret,
+                    keepHostKey ? existing.getSshHostKey() : null);
+            try {
+                head = remotes.head(remote);
+            } catch (GitEmptyRepositoryException exception) {
+                if (mode != Mode.TWO_WAY) throw exception;
+                head = remotes.createBranch(remote, access.identity().username());
+                branchCreated = true;
+            }
+            if (mode == Mode.TWO_WAY && !branchCreated) {
                 remotes.requireWritable(new GitRemoteClient.Remote(repository, branch, auth, username, secret,
                         head.hostKey()));
             }
         } catch (GitRemoteException exception) {
             throw new ApiException(HttpStatus.BAD_REQUEST, ApiErrorCode.GIT_REMOTE_FAILED, exception.getMessage());
+        } catch (GitPushMovedException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, ApiErrorCode.CONCURRENT_MODIFICATION,
+                    "Somebody else pushed to the empty repository at the same time. Link the project again");
         }
+        GitRemoteClient.Head linked = head;
+        boolean created = branchCreated;
+        // A branch created just now has no content that could replace Studio's.
+        boolean replaceExisting = Boolean.TRUE.equals(request.replaceExisting()) && !created;
         return transactions.execute(status -> save(projectId, repository, branch, auth, username, secret, poll,
-                Boolean.TRUE.equals(request.replaceExisting()), mode, head));
+                replaceExisting, mode, linked, created));
     }
 
     private String secret(LinkRequest request, AuthType auth, ProjectGitLinkEntity existing, boolean sameRepository) {
@@ -205,7 +221,8 @@ public class GitLinkService {
     }
 
     private GitLink save(String projectId, String repository, String branch, AuthType auth, String username,
-            String secret, int poll, boolean replaceExisting, Mode mode, GitRemoteClient.Head head) {
+            String secret, int poll, boolean replaceExisting, Mode mode, GitRemoteClient.Head head,
+            boolean branchCreated) {
         access.requireActive(projectId, Role.OWNER);
         projects.findByIdForUpdate(projectId);
         ProjectGitLinkEntity link = links.findForUpdate(projectId).orElse(null);
@@ -239,8 +256,9 @@ public class GitLinkService {
                 : secret.length() > 8 ? "****" + secret.substring(secret.length() - 4) : "****");
         link.setSshHostKey(head.hostKey());
         link.setPollIntervalSeconds(poll);
-        if (followsAnother) {
-            // Another branch is a new source: its first synchronisation asks again before it replaces anything.
+        if (followsAnother || branchCreated) {
+            // Another branch, or one that starts again from nothing, is a new source: its first synchronisation
+            // asks again before it replaces anything.
             link.setLastCommit(null);
             link.setLastCommitMessage(null);
             link.setLastSyncedAt(null);
@@ -266,7 +284,8 @@ public class GitLinkService {
                 AdminAuditDetails.create().put("created", created)
                         .change("repository", beforeRepository, repository).change("branch", beforeBranch, branch)
                         .put("authType", auth).put("mode", mode).put("pollIntervalSeconds", poll)
-                        .put("replaceExisting", replaceExisting));
+                        .put("replaceExisting", replaceExisting)
+                        .put("branchCreated", branchCreated ? true : null));
         return describe(link, webhookSecret);
     }
 
