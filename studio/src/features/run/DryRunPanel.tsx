@@ -193,6 +193,8 @@ export const DryRunPanel: React.FC<DryRunPanelProps> = ({
         return;
       }
 
+      if (visitCount > 1) node.loop?.clear?.forEach((name) => { delete variables.current[name]; });
+
       statuses.current[nodeId] = 'running';
       emit(nodeId);
       setMessages((items) => [...items, `Token entered ${node.title}.`]);

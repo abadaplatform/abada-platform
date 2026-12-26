@@ -324,6 +324,16 @@ describe('APL round trip: loops and keys Studio does not edit', () => {
     expect(draft).toMatchObject({ next: 'decide', loop: { max_iterations: 3, on_exhausted: 'escalate' } });
   });
 
+  it('keeps the variables a loop empties before each pass', () => {
+    const source = structuredClone(rework);
+    source.flow.nodes.forEach((node) => { if ('loop' in node && node.loop) node.loop.clear = ['comment']; });
+
+    const workflow = aplToWorkflow(source);
+    expect(workflow.nodes.find((node) => node.id === 'draft')?.loop?.clear).toEqual(['comment']);
+    expect(workflowToAPL(workflow).flow.nodes.find((node) => node.id === 'draft'))
+      .toMatchObject({ loop: { max_iterations: 3, on_exhausted: 'escalate', clear: ['comment'] } });
+  });
+
   it('keeps metadata variables and description through a save', () => {
     expect(workflowToAPL(aplToWorkflow(rework)).metadata).toMatchObject({
       key: 'rework',

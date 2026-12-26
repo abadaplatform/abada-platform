@@ -302,14 +302,57 @@ export const AgentRoutesEditor: React.FC<{
   );
 };
 
+/** `loop.clear`: the variables emptied before each new pass. */
+const ClearedVariables: React.FC<{
+  loop: LoopConfig;
+  formVariables: string[];
+  onChange: (loop: LoopConfig) => void;
+}> = ({ loop, formVariables, onChange }) => {
+  const stored = (loop.clear ?? []).join(', ');
+  const [raw, setRaw] = useState(stored);
+  useEffect(() => { setRaw(stored); }, [stored]);
+  const names = [...new Set(raw.split(/[\s,]+/).filter(Boolean))];
+  const wrong = names.find((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
+  const save = (clear: string[]) => {
+    const { clear: _previous, ...rest } = loop;
+    onChange(clear.length ? { ...rest, clear } : rest);
+  };
+  const missing = formVariables.filter((name) => !names.includes(name));
+  return (
+    <div className="space-y-1">
+      <label className={LABEL}>Empty before each new pass</label>
+      <input
+        aria-label="Variables to empty before each new pass"
+        value={raw}
+        placeholder="full_name, nationality"
+        onChange={(event) => setRaw(event.target.value)}
+        onBlur={() => { if (!wrong && names.join(', ') !== stored) save(names); }}
+        className={`${FIELD} w-full font-mono`}
+      />
+      {wrong && <p className={ERROR}>{`"${wrong}" is not a variable name.`}</p>}
+      {!wrong && missing.length > 0 && (
+        <button onClick={() => save([...names, ...missing])}
+          className="flex items-center gap-1 text-[11px] text-saffron hover:underline">
+          <Plus className="h-3 w-3" /> Open the form empty on each pass
+        </button>
+      )}
+      <p className="text-[10px] text-sand">
+        Use it when each pass asks for another item. Leave it empty for a correction: the form keeps what was entered.
+      </p>
+    </div>
+  );
+};
+
 /** `loop`: how many times the step may run per pass, and where to go past that. */
 export const LoopEditor: React.FC<{
   loop?: LoopConfig;
   problem?: LoopProblem | null;
   nodes: WorkflowNode[];
   excludeId: string;
+  /** The variables the step's form writes, offered as the ones to empty. */
+  formVariables?: string[];
   onChange: (loop: LoopConfig | undefined) => void;
-}> = ({ loop, problem, nodes, excludeId, onChange }) => {
+}> = ({ loop, problem, nodes, excludeId, formVariables = [], onChange }) => {
   const [raw, setRaw] = useState(String(loop?.maxIterations ?? 3));
   useEffect(() => { setRaw(String(loop?.maxIterations ?? 3)); }, [loop?.maxIterations]);
   const value = Number(raw);
@@ -355,6 +398,7 @@ export const LoopEditor: React.FC<{
             </button>
           </div>
           {invalid && <p className={ERROR}>Use a whole number between 1 and 1000.</p>}
+          <ClearedVariables loop={loop} formVariables={formVariables} onChange={onChange} />
         </>
       )}
     </div>

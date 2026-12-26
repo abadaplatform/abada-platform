@@ -426,6 +426,12 @@ export interface Loop {
    * Id of a node declared in flow.nodes.
    */
   on_exhausted?: string;
+  /**
+   * Variables removed each time the loop returns to this node, before it runs. A form that asks for the next item then opens empty instead of showing the previous one.
+   *
+   * @minItems 1
+   */
+  clear?: VariableName[];
 }
 /**
  * This interface was referenced by `APLDocument`'s JSON-Schema

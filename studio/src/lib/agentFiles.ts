@@ -1,7 +1,7 @@
 /** Files as agent input (S15): what the Studio can tell an author about `files`. */
 import { useEffect, useState } from 'react';
 import { ProjectAPI } from '@/api/projects';
-import type { FormSchema } from '@/features/inbox/formSchema';
+import { FormSchema, isInput } from '@/features/inbox/formSchema';
 
 /** The content types a model can read, by provider family, as the agent worker sends them. */
 export const AGENT_FILE_TYPES: ReadonlyArray<{ types: string; providers: string }> = [
@@ -36,6 +36,24 @@ export function fileFields(formKey: string, schema: FormSchema): FileFieldOption
       formKey,
       multiple: Boolean((field as { multiple?: boolean }).multiple),
     }));
+}
+
+/** The variables a form writes, one per input. Empty without a form, or when it cannot be loaded. */
+export function useFormVariables(projectId: string | undefined, formKey: string | undefined): string[] {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    setNames([]);
+    if (!projectId || !formKey) return undefined;
+    let cancelled = false;
+    ProjectAPI.resolveForm(projectId, formKey)
+      .then((resource) => {
+        const schema = JSON.parse(decode(resource.contentBase64)) as FormSchema;
+        if (!cancelled) setNames((schema.fields ?? []).filter(isInput).map((field) => field.id));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [projectId, formKey]);
+  return names;
 }
 
 /** A free name for a new file entry: `document`, `document_2`, ... */
