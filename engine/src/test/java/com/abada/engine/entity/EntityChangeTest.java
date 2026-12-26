@@ -124,6 +124,46 @@ class EntityChangeTest {
     }
 
     @Test
+    void onlySomeoneWhoMayApproveCanTakeAnApprovingTask() throws Exception {
+        deploy("apl/kyc-risk-review.apl.yaml");
+        String instance = change("kyc_risk_review", "alice", Map.of());
+        // A step that approves nothing stays open to the person who asked.
+        engine.claim(open(instance), "alice", List.of("kyc"));
+        engine.unclaim(open(instance), "alice");
+        complete(instance, "bob", RAISE);
+
+        String first = open(instance);
+        assertThatThrownBy(() -> engine.claim(first, "alice", List.of("kyc")))
+                .isInstanceOf(ProcessEngineException.class).hasMessageContaining("asked for this change");
+        assertThatThrownBy(() -> engine.claim(first, "bob", List.of("kyc")))
+                .isInstanceOf(ProcessEngineException.class).hasMessageContaining("proposed values");
+        // Deciding without a claim takes the task too, whatever the outcome.
+        assertThatThrownBy(() -> decide(instance, "alice", "reject")).isInstanceOf(ProcessEngineException.class)
+                .hasMessageContaining("asked for this change");
+        ResponseEntity<Map<String, Object>> refused = rest.exchange("/v1/projects/{p}/tasks/{t}/claim",
+                HttpMethod.POST, new HttpEntity<>(headers("alice")), MAP, projectId, first);
+        assertThat(refused.getStatusCode().is4xxClientError()).isTrue();
+        assertThat(refused.getBody().toString()).contains("asked for this change");
+
+        // The refusals left the task free.
+        engine.claim(first, "carol", List.of("kyc"));
+        decide(instance, "carol", "approve");
+        String second = open(instance);
+        assertThatThrownBy(() -> engine.claim(second, "carol", List.of("kyc")))
+                .isInstanceOf(ProcessEngineException.class).hasMessageContaining("already approved");
+        engine.claim(second, "dave", List.of("kyc"));
+    }
+
+    @Test
+    void aChangeThatIsNotReadyCanStillBeTakenAndSentBack() throws Exception {
+        deploy("apl/kyc-address-change.apl.yaml");
+        String instance = change("kyc_address_change", "alice", Map.of("new_country", "BE"));
+        complete(instance, "alice", Map.of());
+        engine.claim(open(instance), "bob", List.of("kyc"));
+        decide(instance, "bob", "correct");
+    }
+
+    @Test
     void aRejectionLeavesTheEntityAsItWasAndFreesIt() throws Exception {
         deploy("apl/kyc-risk-review.apl.yaml");
         String instance = change("kyc_risk_review", "alice", RAISE);

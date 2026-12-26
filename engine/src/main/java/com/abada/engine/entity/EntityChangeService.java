@@ -269,13 +269,25 @@ public class EntityChangeService {
         }
         boolean approved = accept.equals(outcome);
         if (approved) {
-            EntityBindingService.Binding binding = binding(instance);
-            Policy policy = policy(request, binding.typeKey());
-            Proposal proposal = propose(request, policy, binding, instance.getVariables());
-            Refused refused = refusal(request, policy, proposal, decisions(request.id()), user);
+            Refused refused = refusal(instance, request, user);
             if (refused != null) throw new ProcessEngineException(refused.message());
         }
         record(request, approved ? "APPROVED" : "REJECTED", user, activityId, taskId);
+    }
+
+    /**
+     * Refuses an approving task to someone who could never approve it: holding
+     * it would only keep it from the people who can. A change that is not
+     * ready yet is no reason to refuse, a reviewer may send it back.
+     */
+    public void requireMayTake(ProcessInstance instance, String activityId, String user) {
+        if (instance.getDefinition().getEntityBinding().approvingOutcome(activityId) == null) return;
+        Request request = byInstance(instance.getProjectId(), instance.getId()).orElse(null);
+        if (request == null || !request.open()) return;
+        Refused refused = refusal(instance, request, user);
+        if (refused != null && refused.refusal() != Refusal.NOT_READY) {
+            throw new ProcessEngineException(refused.message());
+        }
     }
 
     /** The change an instance proposes, or proposed; empty for an instance that changes no entity. */
@@ -531,6 +543,13 @@ public class EntityChangeService {
     }
 
     // ---- approving -------------------------------------------------------------------------------------------
+
+    private Refused refusal(ProcessInstance instance, Request request, String user) {
+        EntityBindingService.Binding binding = binding(instance);
+        Policy policy = policy(request, binding.typeKey());
+        return refusal(request, policy, propose(request, policy, binding, instance.getVariables()),
+                decisions(request.id()), user);
+    }
 
     private Refused refusal(Request request, Policy policy, Proposal proposal, List<Decision> decisions,
             String user) {
