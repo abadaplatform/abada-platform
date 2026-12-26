@@ -12,7 +12,7 @@ import {
   Circle,
   Clock,
   Code2,
-  Database,
+  Database, DatabaseZap,
   GitCompare,
   GitFork,
   GitMerge,
@@ -58,6 +58,7 @@ export const EVENT_ICON: Record<string, React.ElementType> = {
   EVENT_CORRELATED: Radio,
   DECISION_TABLE_APPLIED: Table,
   ENTITY_ATTACHED: Database,
+  ENTITY_SEALED: DatabaseZap,
   TASK_CREATED: UserCheck,
   TASK_ASSIGNED: UserCheck,
   TASK_CLAIMED: UserCheck,
@@ -217,6 +218,7 @@ export const NodeIcon: React.FC<{ type: WorkflowFile['nodes'][number]['type']; s
     case 'call-process': return <Workflow className="h-4 w-4 text-saffron" />;
     case 'script': return <Code2 className="h-4 w-4 text-mineral-teal" />;
     case 'entity-attach': return <Database className="h-4 w-4 text-sage-green" />;
+    case 'entity-create': return <DatabaseZap className="h-4 w-4 text-sage-green" />;
     case 'human': return <UserCheck className="h-4 w-4 text-desert-rose" />;
     case 'dmn': return <Table className="h-4 w-4 text-mineral-teal" />;
     case 'gateway': return subtype === 'parallel'
@@ -417,6 +419,25 @@ export const NodeTelemetry: React.FC<{
           <InfoRow label="Result variable"><span className="font-mono">{node.entityAttachConfig?.resultVariable}</span></InfoRow>
           {nodeEvents.filter((event) => event.eventType === 'ENTITY_ATTACHED').map((event) => (
             <InfoRow key={event.id} label="Read">
+              <span className="font-mono">{entityReadLabel(event)}</span>
+            </InfoRow>
+          ))}
+        </div>
+      )}
+
+      {/* Entity created by this step */}
+      {node.type === 'entity-create' && (
+        <div className="rounded-xl border border-sage-green/30 bg-charcoal p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sage-green">
+            <DatabaseZap className="h-3.5 w-3.5" /> Entity created
+          </div>
+          <InfoRow label="Type"><span className="font-mono">{node.entityCreateConfig?.entityType}</span></InfoRow>
+          <InfoRow label="Result variable"><span className="font-mono">{node.entityCreateConfig?.resultVariable}</span></InfoRow>
+          {node.entityCreateConfig?.appendTo && (
+            <InfoRow label="Added to"><span className="font-mono">{node.entityCreateConfig.appendTo}</span></InfoRow>
+          )}
+          {nodeEvents.filter((event) => event.eventType === 'ENTITY_SEALED').map((event) => (
+            <InfoRow key={event.id} label="Created">
               <span className="font-mono">{entityReadLabel(event)}</span>
             </InfoRow>
           ))}

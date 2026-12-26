@@ -1,5 +1,7 @@
 import React from 'react';
-import type { CallProcessConfig, EntityAttachConfig, ForEachConfig } from '@/types';
+import type { CallProcessConfig, EntityAttachConfig, EntityCreateConfig, ForEachConfig } from '@/types';
+import { useProjectEntityTypes } from '@/features/designer/form/projectEntityTypes';
+import type { EntityTypeModel } from '@/lib/entity/entityTypeModel';
 import { forEachProblem } from '@/lib/apl/agentFields';
 import { issuesAt } from '@/lib/apl/issues';
 import { CallProcessEditor } from './AgentEditors';
@@ -67,20 +69,42 @@ export const ScriptEditor: React.FC<NodeEditorProps> = ({ node, issues, update }
   );
 };
 
+/** An Entity Type key, with the types of the project as suggestions. */
+const EntityTypeInput: React.FC<{ value: string; types: EntityTypeModel[] | null; onChange: (key: string) => void }> = ({ value, types, onChange }) => {
+  const list = React.useId();
+  return (
+    <>
+      <input aria-label="Entity type" value={value} list={list} placeholder="customer_file" className={MONO_INPUT}
+        onChange={(e) => onChange(e.target.value.trim())} />
+      <datalist id={list}>
+        {types?.map((type) => <option key={type.key} value={type.key}>{type.name}</option>)}
+      </datalist>
+    </>
+  );
+};
+
+const AppendToField: React.FC<Pick<NodeEditorProps, 'issues'> & { value?: string; onChange: (value: string | undefined) => void }> = ({ issues, value, onChange }) => (
+  <Field label="Also add it to a list" apl="append_to" issues={issuesAt(issues, 'append_to')}
+    help="Optional. A list variable, created when it does not exist. In a loop it gathers several entities, ready for a field that links a list.">
+    <input aria-label="Append to" value={value ?? ''} placeholder="owners" className={MONO_INPUT}
+      onChange={(e) => onChange(e.target.value.trim() || undefined)} />
+  </Field>
+);
+
 /** Reading a sealed Business Entity: its type, the key that finds it and the variable that receives it. */
-export const EntityAttachEditor: React.FC<NodeEditorProps> = ({ node, issues, update }) => {
+export const EntityAttachEditor: React.FC<NodeEditorProps> = ({ node, projectId, issues, update }) => {
+  const { types } = useProjectEntityTypes(projectId);
   const config: EntityAttachConfig = node.entityAttachConfig ?? { entityType: '', key: '', mode: 'read', resultVariable: '' };
   const set = (patch: Partial<EntityAttachConfig>) => update({ ...node, entityAttachConfig: { ...config, ...patch } });
   return (
     <Section id="entity" title="Entity to read"
-      issues={['entity_type', 'key', 'mode', 'result_variable'].flatMap((key) => issuesAt(issues, key))}
+      issues={['entity_type', 'key', 'mode', 'result_variable', 'append_to'].flatMap((key) => issuesAt(issues, key))}
       summary="Read only. The instance keeps the version it read, even if the entity changes later.">
       <Field label="Entity type" apl="entity_type" issues={issuesAt(issues, 'entity_type')}>
-        <input aria-label="Entity type" value={config.entityType} placeholder="customer_file" className={MONO_INPUT}
-          onChange={(e) => set({ entityType: e.target.value.trim() })} />
+        <EntityTypeInput value={config.entityType} types={types} onChange={(entityType) => set({ entityType })} />
       </Field>
       <Field label="Business key" apl="key" issues={issuesAt(issues, 'key')}
-        help="An expression that gives the key of the entity. If no sealed entity has this key, the step stops with an incident.">
+        help={<>Gives the key of the entity, to read it as it is now. Or give a link another entity holds, such as <span className="font-mono text-mineral-teal">{'${company.data.owner}'}</span>, to read the version it names. If it cannot be read, the step stops with an incident.</>}>
         <input aria-label="Business key" value={config.key} placeholder="${customer_ref}" className={MONO_INPUT}
           onChange={(e) => set({ key: e.target.value })} />
       </Field>
@@ -89,6 +113,63 @@ export const EntityAttachEditor: React.FC<NodeEditorProps> = ({ node, issues, up
         <input aria-label="Result variable" value={config.resultVariable} placeholder="customer" className={MONO_INPUT}
           onChange={(e) => set({ resultVariable: e.target.value.trim() })} />
       </Field>
+      <AppendToField issues={issues} value={config.appendTo} onChange={(appendTo) => set({ appendTo })} />
+    </Section>
+  );
+};
+
+/** Creating a Business Entity on the way: its type, what fills each field and the variable that receives it. */
+export const EntityCreateEditor: React.FC<NodeEditorProps> = ({ node, projectId, issues, update }) => {
+  const { types } = useProjectEntityTypes(projectId);
+  const config: EntityCreateConfig = node.entityCreateConfig ?? { entityType: '', resultVariable: '' };
+  const set = (patch: Partial<EntityCreateConfig>) => update({ ...node, entityCreateConfig: { ...config, ...patch } });
+  const mapping = config.mapping ?? {};
+  const type = types?.find((candidate) => candidate.key === config.entityType);
+  const fields = type?.fields ?? [];
+  // A line for a field the type does not have stays visible, so it can be removed.
+  const strays = Object.keys(mapping).filter((name) => !fields.some((field) => field.name === name));
+  const map = (name: string, expression: string) => {
+    const { [name]: _, ...rest } = mapping;
+    // The order of the lines is the order of the type, whatever was typed first.
+    const next = expression ? { ...rest, [name]: expression } : rest;
+    const order = [...fields.map((field) => field.name), ...strays];
+    set({ mapping: Object.fromEntries(Object.entries(next).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) });
+  };
+  return (
+    <Section id="entity" title="Entity to create"
+      issues={['entity_type', 'mapping', 'result_variable', 'append_to'].flatMap((key) => issuesAt(issues, key))}
+      summary="Signed as soon as this step runs. It stays even if the process stops later, or if a change that links it is refused.">
+      <Field label="Entity type" apl="entity_type" issues={issuesAt(issues, 'entity_type')}>
+        <EntityTypeInput value={config.entityType} types={types} onChange={(entityType) => set({ entityType })} />
+      </Field>
+      <Field label="What fills each field" apl="mapping" issues={issuesAt(issues, 'mapping')}
+        help="An expression per field. Leave a field empty when a task form linked to this type fills it.">
+        {fields.length + strays.length === 0 ? (
+          <Note>{config.entityType && types ? `No entity type "${config.entityType}" in this project yet.` : 'Choose an entity type to see its fields.'}</Note>
+        ) : (
+          <div className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-charcoal">
+            {[...fields.map((field) => field.name), ...strays].map((name) => {
+              const field = fields.find((candidate) => candidate.name === name);
+              return (
+                <label key={name} className="flex items-center gap-1.5 px-2 py-1.5">
+                  <span className={`w-28 shrink-0 truncate font-mono text-[11px] ${field ? 'text-linen' : 'text-desert-rose'}`}
+                    title={field ? field.label || name : `${name} is not a field of this type`}>
+                    {name}{field?.required && <span className="text-desert-rose" title="Required">*</span>}
+                  </span>
+                  <input aria-label={`Field ${name}`} value={mapping[name] ?? ''} className={MONO_INPUT}
+                    placeholder={field ? `\${${name}}` : ''} onChange={(e) => map(name, e.target.value)} />
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </Field>
+      <Field label="Result variable" apl="result_variable" issues={issuesAt(issues, 'result_variable')}
+        help={<>Receives <span className="font-mono text-mineral-teal">id, type, key, version, data</span>. Map a field that links an entity to this variable.</>}>
+        <input aria-label="Result variable" value={config.resultVariable} placeholder="owner" className={MONO_INPUT}
+          onChange={(e) => set({ resultVariable: e.target.value.trim() })} />
+      </Field>
+      <AppendToField issues={issues} value={config.appendTo} onChange={(appendTo) => set({ appendTo })} />
     </Section>
   );
 };

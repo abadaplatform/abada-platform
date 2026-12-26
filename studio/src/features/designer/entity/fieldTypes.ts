@@ -12,6 +12,7 @@ export const FIELD_PALETTE: { type: EntityFieldType; label: string; glyph: strin
   { type: 'object', label: 'Object', glyph: '{ }' },
   { type: 'list', label: 'List', glyph: '≡' },
   { type: 'file', label: 'File', glyph: '⇪' },
+  { type: 'entity', label: 'Entity link', glyph: '→' },
 ];
 
 export const paletteOf = (type: EntityFieldType) => FIELD_PALETTE.find((item) => item.type === type)!;

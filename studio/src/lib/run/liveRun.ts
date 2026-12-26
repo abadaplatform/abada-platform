@@ -78,7 +78,7 @@ export function deriveDefaultPayload(workflow: WorkflowFile): Record<string, any
   const declared = new Map((workflow.variables ?? []).map((variable) => [variable.name, variable]));
   const startEntity = workflow.metadataExtras?.entity as { result_variable?: string } | undefined;
   const fromEntities = new Set([startEntity?.result_variable,
-    ...workflow.nodes.map((node) => node.entityAttachConfig?.resultVariable)]);
+    ...workflow.nodes.map((node) => node.entityAttachConfig?.resultVariable ?? node.entityCreateConfig?.resultVariable)]);
   workflow.nodes.forEach((node) => {
     if (node.type !== 'dmn' || !node.dmnConfig) return;
     node.dmnConfig.inputs.forEach((input) => {
@@ -150,7 +150,7 @@ export function deriveLiveExecutionOverlay(
   );
   const completedEvents = new Set([
     'PROCESS_STARTED', 'EXTERNAL_TASK_COMPLETED', 'DECISION_TABLE_APPLIED',
-    'TASK_COMPLETED', 'TIMER_JOB_COMPLETED', 'EVENT_CORRELATED', 'ENTITY_ATTACHED',
+    'TASK_COMPLETED', 'TIMER_JOB_COMPLETED', 'EVENT_CORRELATED', 'ENTITY_ATTACHED', 'ENTITY_SEALED',
   ]);
   const failedEvents = new Set(['EXTERNAL_TASK_FAILED', 'TASK_FAILED']);
   for (const event of history) {

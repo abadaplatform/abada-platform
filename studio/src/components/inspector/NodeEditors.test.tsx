@@ -1,13 +1,24 @@
-import React from 'react';
+import React, { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { HumanEditor } from './HumanEditor';
-import { CallProcessNodeEditor } from './WorkEditors';
+import { CallProcessNodeEditor, EntityCreateEditor } from './WorkEditors';
 import { GatewayEditor } from './FlowEditors';
 import { byLabel, click, render, type } from '@/test/render';
 import { ToastProvider } from '@/components/ToastContext';
 import { createNode } from '@/features/designer/nodes/nodeCatalog';
 import type { WorkflowNode } from '@/types';
 import type { NodeEditorProps } from './nodeEditor';
+
+vi.mock('@/api/projects', () => ({ ProjectAPI: {
+  tree: vi.fn(async () => [{ id: 'r1', kind: 'RESOURCE', status: 'ENTITY_TYPE', name: 'person.entity.yaml' }]),
+  getResource: vi.fn(async () => ({ contentBase64: btoa(`kind: EntityType
+metadata: { key: person, name: Person }
+business_key: { template: "PER-\${seq:6}" }
+fields:
+  - { name: full_name, type: string, required: true }
+  - { name: nationality, type: string }
+`) })),
+} }));
 
 const mount = (Editor: React.FC<NodeEditorProps>, node: WorkflowNode) => {
   const update = vi.fn();
@@ -44,6 +55,26 @@ describe('human task editor', () => {
     const { container } = mount(HumanEditor, { ...gate, humanConfig: { assignees: ['ops'], formFields: [] },
       aplExtras: { requireDoubleSignOff: true } });
     expect(container.textContent).toContain('reserved and has no effect');
+  });
+});
+
+describe('entity-create editor', () => {
+  it('lists the fields of the type, keeps their order and drops an emptied line', async () => {
+    const update = vi.fn();
+    const node = { ...createNode('entity-create', 'create_owner', { x: 0, y: 0 }),
+      entityCreateConfig: { entityType: 'person', mapping: { nationality: '${country}', shoe_size: '${n}' }, resultVariable: 'owner' } };
+    const container = render(<ToastProvider><EntityCreateEditor projectId="p" node={node} nodes={[node]} issues={[]}
+      update={update} routeTo={vi.fn()} commitWithRoutes={vi.fn()} /></ToastProvider>);
+    await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    const last = () => (update.mock.calls.at(-1)![0] as WorkflowNode).entityCreateConfig!;
+    expect(byLabel<HTMLInputElement>(container, 'Field nationality').value).toBe('${country}');
+    type(byLabel(container, 'Field full_name'), '${name}');
+    expect(Object.keys(last().mapping!)).toEqual(['full_name', 'nationality', 'shoe_size']);
+    // A line the type does not have can be removed here.
+    type(byLabel(container, 'Field shoe_size'), '');
+    expect(last().mapping).toEqual({ nationality: '${country}' });
+    type(byLabel(container, 'Append to'), 'owners');
+    expect(last().appendTo).toBe('owners');
   });
 });
 

@@ -553,6 +553,28 @@ describe('APL round trip: entity-attach', () => {
   });
 });
 
+describe('APL round trip: entity-create', () => {
+  it('keeps what fills the entity and the list it joins, and writes no empty mapping', () => {
+    const create = { id: 'create_owner', type: 'entity-create', name: 'Create the owner', entity_type: 'person',
+      mapping: { full_name: '${name}' }, result_variable: 'owner', append_to: 'owners', loop: { max_iterations: 9 }, next: 'linked' };
+    const linked = { id: 'linked', type: 'entity-create', entity_type: 'person', result_variable: 'other', next: 'load' };
+    const load = { id: 'load', type: 'entity-attach', entity_type: 'person', key: '${owner}', result_variable: 'again',
+      append_to: 'owners', next: 'done' };
+    const document = {
+      version: 'abada.io/v1',
+      metadata: { key: 'registration', name: 'Registration' },
+      flow: { entry: 'start', nodes: [{ id: 'start', type: 'webhook', next: 'create_owner' }, create, linked, load, { id: 'done', type: 'end' }] },
+    } as unknown as APLDocument;
+    const saved = workflowToAPL(aplToWorkflow(document)).flow.nodes;
+    expect(saved.find((node) => node.id === 'create_owner')).toMatchObject(create);
+    expect(saved.find((node) => node.id === 'load')).toMatchObject(load);
+    const plain = saved.find((node) => node.id === 'linked') as unknown as Record<string, unknown>;
+    expect(plain).toMatchObject(linked);
+    expect(plain.mapping).toBeUndefined();
+    expect(plain.append_to).toBeUndefined();
+  });
+});
+
 describe('APL round trip: agent reviewed_by', () => {
   it('keeps the review step an agent is checked by through a save', () => {
     const document: APLDocument = {

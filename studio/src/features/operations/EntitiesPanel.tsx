@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { EngineAPI, EntitySummaryDTO } from '@/api/engine';
 import { EntityChanges } from './EntityChanges';
 import { EntityDetail } from './EntityDetail';
+import { EntityLinksProvider } from './EntityLink';
 import { formatWhen } from './entityFormat';
 
 interface EntitiesPanelProps {
@@ -43,6 +44,15 @@ export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenI
     setEntities(found);
     setSelected((current) => (current?.id === id ? found.find((entity) => entity.id === id) ?? current : current));
   }, [projectId]);
+
+  /** Follows a link to the entity itself, which the list may not hold (it reads the newest 100). */
+  const openEntity = useCallback((id: string) => {
+    if (!projectId) return;
+    const listed = entities.find((entity) => entity.id === id);
+    if (listed) setSelected(listed);
+    else EngineAPI.getEntity(projectId, id).then(setSelected)
+      .catch((cause) => setError(cause instanceof Error ? cause.message : 'The entity could not be loaded'));
+  }, [projectId, entities]);
 
   const types = useMemo(() => [...new Set(entities.map((entity) => entity.typeKey))].sort(), [entities]);
   const shown = useMemo(() => {
@@ -100,10 +110,12 @@ export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenI
         <section aria-label="Entity" className="min-h-0 overflow-y-auto rounded-panel border border-hairline p-3">
           {!selected && <p className="text-xs text-sand">Select an entity to see its data and where it came from.</p>}
           {selected && (
-            <EntityDetail key={selected.id} projectId={projectId} entity={selected} onOpenInstance={onOpenInstance}>
-              <EntityChanges projectId={projectId} entity={selected}
-                onOpenInstance={onOpenInstance} onChanged={() => void refresh(selected.id)} />
-            </EntityDetail>
+            <EntityLinksProvider projectId={projectId} onOpenEntity={openEntity}>
+              <EntityDetail key={selected.id} projectId={projectId} entity={selected} onOpenInstance={onOpenInstance}>
+                <EntityChanges projectId={projectId} entity={selected}
+                  onOpenInstance={onOpenInstance} onChanged={() => void refresh(selected.id)} />
+              </EntityDetail>
+            </EntityLinksProvider>
           )}
         </section>
       </div>

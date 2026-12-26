@@ -8,11 +8,15 @@ import { type EntityTypeUse, nameUses, usesOfField } from '@/lib/entity/entityTy
 import { Prop, ToolButton, inputClass } from '../DesignerControls';
 import { CLASSIFICATION_INFO, issueText, issuesUnder, paletteOf } from './fieldTypes';
 
+export interface LinkTarget { key: string; name: string }
+
 interface FieldPropertiesProps {
   model: EntityTypeModel;
   path: NodePath;
   issues: AplValidationIssue[];
   uses: EntityTypeUse[];
+  /** The project's Entity Types, which a link may point to. */
+  linkTargets: LinkTarget[];
   /** Sets values under a node of the document; an empty value removes the entry. */
   onPatch: (path: NodePath, patch: Record<string, unknown>, coalesceKey?: string) => void;
   onRename: (path: NodePath, name: string) => void;
@@ -68,8 +72,20 @@ const TypeSelect: React.FC<{ id: string; value: EntityFieldType; exclude?: Entit
   </select>
 );
 
+/** Which Entity Type a link points to; a key that is not in the project yet stays visible. */
+const LinkTargetSelect: React.FC<{ id: string; value?: string; targets: LinkTarget[]; onChange: (key: string) => void }> = ({ id, value, targets, onChange }) => (
+  <Prop label="Links to" htmlFor={id}
+    hint="The link keeps the version signed when it was made. The process fills it with the variable of a step that attaches or creates an entity.">
+    <select id={id} className={inputClass} value={value ?? ''} onChange={(event) => onChange(event.target.value)}>
+      <option value="" disabled>Choose an entity type</option>
+      {value && !targets.some((target) => target.key === value) && <option value={value}>{value} (not in this project)</option>}
+      {targets.map((target) => <option key={target.key} value={target.key}>{target.name} ({target.key})</option>)}
+    </select>
+  </Prop>
+);
+
 export const FieldProperties: React.FC<FieldPropertiesProps> = ({
-  model, path, issues, uses, onPatch, onRename, onType, onMove, onRemove,
+  model, path, issues, uses, linkTargets, onPatch, onRename, onType, onMove, onRemove,
 }) => {
   const field = fieldAt(model, path);
   if (!field) return null;
@@ -114,6 +130,13 @@ export const FieldProperties: React.FC<FieldPropertiesProps> = ({
         <Prop label="Each item is" htmlFor="entity-item-type" hint={field.items?.type === 'object' ? 'Add the item\'s sub-fields under the list.' : undefined}>
           <TypeSelect id="entity-item-type" value={field.items?.type ?? 'string'} exclude="list" onChange={(type) => onType(itemPath, type)} />
         </Prop>
+      )}
+      {field.type === 'entity' && (
+        <LinkTargetSelect id="entity-field-target" value={field.entity_type} targets={linkTargets} onChange={(key) => set('entity_type', key)} />
+      )}
+      {field.type === 'list' && field.items?.type === 'entity' && (
+        <LinkTargetSelect id="entity-item-target" value={field.items.entity_type} targets={linkTargets}
+          onChange={(key) => onPatch(itemPath, { entity_type: key })} />
       )}
       {field.type === 'enum' && (
         <Prop label="Values" htmlFor="entity-field-enum" hint="One per line.">
