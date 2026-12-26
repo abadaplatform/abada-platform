@@ -7,6 +7,7 @@ import { analyzeLoops } from '@/lib/apl/loopAnalysis';
 import { issuesAt, nodeRelativePath } from '@/lib/apl/issues';
 import { kindOf, kindSpec } from '@/features/designer/nodes/nodeCatalog';
 import { NodeGlyph } from '@/features/designer/nodes/shapes';
+import { useFormVariables } from '@/lib/agentFiles';
 import { LoopEditor } from '@/components/inspector/RouteEditors';
 import { Field, FieldIssues, Section } from '@/components/inspector/InspectorKit';
 import { ReadOnlyFields, SectionScope } from '@/components/inspector/sectionScope';
@@ -18,7 +19,6 @@ import { AgentEditor } from '@/components/inspector/AgentEditor';
 import { HumanEditor } from '@/components/inspector/HumanEditor';
 import { DecisionTableEditor } from '@/components/inspector/DecisionTableEditor';
 import { CallProcessNodeEditor, EngineTaskEditor, EntityAttachEditor, ScriptEditor } from '@/components/inspector/WorkEditors';
-import { useFormVariables } from '@/lib/agentFiles';
 import { ProcessEditor } from '@/components/inspector/ProcessEditor';
 import { CatchEventEditor, EventGatewayEditor, GatewayEditor, PlainEventEditor } from '@/components/inspector/FlowEditors';
 
