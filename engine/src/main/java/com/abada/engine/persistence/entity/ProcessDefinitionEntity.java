@@ -115,6 +115,13 @@ public class ProcessDefinitionEntity {
     public String getDeployComment() { return deployComment; }
     public void setDeployComment(String value) { this.deployComment = value; }
 
+    /** What each {@code entity-create} step fills and the Entity Type version it seals against (V51). */
+    @Column(name = "entity_creates", columnDefinition = "TEXT")
+    private String entityCreates;
+
+    public String getEntityCreates() { return entityCreates; }
+    public void setEntityCreates(String value) { this.entityCreates = value; }
+
     public String getEntityBinding() { return entityBinding; }
     public void setEntityBinding(String value) { this.entityBinding = value; }
 

@@ -1,8 +1,9 @@
 import React from 'react';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check, Minus, Plus, RefreshCw } from 'lucide-react';
 import type { EntityChangeDTO } from '@/api/engine';
 import { EntityValue } from './EntityValue';
-import { formatWhen } from './entityFormat';
+import { EntityLink } from './EntityLink';
+import { formatWhen, type LinkListChange, linkListChange } from './entityFormat';
 import { CHANGE_STATES } from './entityStates';
 
 const Side: React.FC<{ value: unknown }> = ({ value }) => (
@@ -10,8 +11,41 @@ const Side: React.FC<{ value: unknown }> = ({ value }) => (
     : <EntityValue value={value} hiddenLabel="hidden" />
 );
 
+const ListRow: React.FC<{ icon: React.ReactNode; label: string; tone: string; children: React.ReactNode }> = ({ icon, label, tone, children }) => (
+  <li className="flex items-start gap-2 py-0.5">
+    <span className={`flex w-[76px] shrink-0 items-center gap-1 pt-px font-sans text-[11px] font-semibold ${tone}`}>{icon} {label}</span>
+    <span className="min-w-0 flex-1">{children}</span>
+  </li>
+);
+
+/** What becomes of a list of links: who arrives and who leaves, rather than two lists to compare. */
+const LinkListRows: React.FC<{ change: LinkListChange }> = ({ change }) => (
+  <ul>
+    {change.added.map((link) => (
+      <ListRow key={link.id} label="Added" tone="text-mineral-teal-bright" icon={<Plus className="h-3 w-3" aria-hidden="true" />}><EntityLink link={link} /></ListRow>
+    ))}
+    {change.removed.map((link) => (
+      <ListRow key={link.id} label="Removed" tone="text-desert-rose" icon={<Minus className="h-3 w-3" aria-hidden="true" />}><EntityLink link={link} /></ListRow>
+    ))}
+    {change.moved.map(({ from, to }) => (
+      <ListRow key={to.id} label="Updated" tone="text-saffron" icon={<RefreshCw className="h-3 w-3" aria-hidden="true" />}>
+        <EntityLink link={to} />
+        <span className="block font-sans text-[11px] font-normal text-sand">was version {from.version}</span>
+      </ListRow>
+    ))}
+    {change.kept.map((link) => (
+      <ListRow key={link.id} label="Unchanged" tone="text-sand" icon={null}><EntityLink link={link} /></ListRow>
+    ))}
+  </ul>
+);
+
 /** A value before and after, for a reader who has to compare them. */
-export const ValueChange: React.FC<{ before: unknown; after: unknown }> = ({ before, after }) => (
+export const ValueChange: React.FC<{ before: unknown; after: unknown }> = ({ before, after }) => {
+  const links = linkListChange(before, after);
+  return links ? <LinkListRows change={links} /> : <PlainChange before={before} after={after} />;
+};
+
+const PlainChange: React.FC<{ before: unknown; after: unknown }> = ({ before, after }) => (
   <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
     <span className="min-w-0 break-words text-sand line-through decoration-sand/50"><Side value={before} /></span>
     <ArrowRight className="h-3 w-3 shrink-0 text-saffron" aria-label="becomes" />
@@ -68,7 +102,12 @@ export const EntityChangeCard: React.FC<{ change: EntityChangeDTO }> = ({ change
             </tr>
           </thead>
           <tbody>
-            {changed.map((field) => (
+            {changed.map((field) => {
+              const links = linkListChange(field.before, field.after);
+              const problem = field.problem && (
+                <span className="mt-0.5 block font-sans text-[11px] font-normal text-desert-rose">{field.problem}</span>
+              );
+              return (
               <tr key={field.name} className="border-t border-hairline align-top">
                 <td className="break-words py-1.5 pr-2" title={field.name}>
                   {field.label ?? <span className="font-mono">{field.name}</span>}
@@ -76,15 +115,17 @@ export const EntityChangeCard: React.FC<{ change: EntityChangeDTO }> = ({ change
                     <span className="block text-[10px] text-saffron">sensitive</span>
                   )}
                 </td>
-                <td className="break-words py-1.5 pr-2 font-mono text-sand"><Side value={field.before} /></td>
-                <td className="break-words py-1.5 font-mono font-semibold">
-                  <Side value={field.after} />
-                  {field.problem && (
-                    <span className="mt-0.5 block font-sans text-[11px] font-normal text-desert-rose">{field.problem}</span>
-                  )}
-                </td>
+                {links ? (
+                  <td colSpan={2} className="break-words py-1.5 font-mono"><LinkListRows change={links} />{problem}</td>
+                ) : (
+                  <>
+                    <td className="break-words py-1.5 pr-2 font-mono text-sand"><Side value={field.before} /></td>
+                    <td className="break-words py-1.5 font-mono font-semibold"><Side value={field.after} />{problem}</td>
+                  </>
+                )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       )}

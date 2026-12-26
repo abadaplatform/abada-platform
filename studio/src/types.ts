@@ -3,7 +3,7 @@ import type { APLAgentNode, Delegates, VariableDeclaration } from './lib/apl/typ
 /** One process an agent may delegate to (`delegates`, E20b). */
 export type AgentDelegate = Delegates[number];
 
-export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process' | 'entity-attach';
+export type NodeType = 'agent' | 'human' | 'dmn' | 'gateway' | 'event' | 'engine-task' | 'script' | 'call-process' | 'entity-attach' | 'entity-create';
 
 export type EventSubtype = 'start' | 'end' | 'timer' | 'message' | 'signal';
 export type GatewaySubtype = 'exclusive' | 'parallel' | 'inclusive' | 'event';
@@ -197,11 +197,25 @@ export interface ScriptConfig {
 export interface EntityAttachConfig {
   /** Key of the Entity Type. */
   entityType: string;
-  /** Expression giving the business key. */
+  /** Expression giving the business key, or a link another entity holds. */
   key: string;
   mode?: 'read';
   /** Variable that receives `{id, type, key, version, data}`. */
   resultVariable: string;
+  /** List variable the entity is added to as well. */
+  appendTo?: string;
+}
+
+/** Seals version 1 of a new Business Entity when the step runs, while the process goes on. */
+export interface EntityCreateConfig {
+  /** Key of the Entity Type. */
+  entityType: string;
+  /** Entity field to expression; fields a linked task form fills need no line. */
+  mapping?: Record<string, string>;
+  /** Variable that receives `{id, type, key, version, data}`. */
+  resultVariable: string;
+  /** List variable the entity is added to as well. */
+  appendTo?: string;
 }
 
 export interface CatchEventConfig {
@@ -225,6 +239,7 @@ export interface WorkflowNode {
   callProcessConfig?: CallProcessConfig;
   scriptConfig?: ScriptConfig;
   entityAttachConfig?: EntityAttachConfig;
+  entityCreateConfig?: EntityCreateConfig;
   catchEventConfig?: CatchEventConfig;
   /** Bound of the loop whose back-edges return to this step (APL `loop`). */
   loop?: LoopConfig;

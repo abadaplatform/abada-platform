@@ -10,6 +10,7 @@ export const NODE_ACCENT: Record<NodeType, string> = {
   'call-process': palette.saffron,
   script: palette.mineralTeal,
   'entity-attach': palette.sageGreen,
+  'entity-create': palette.sageGreen,
   gateway: palette.saffron,
   event: palette.saffron,
 };
@@ -29,6 +30,7 @@ export const NODE_TYPE_LABEL: Record<NodeType, string> = {
   'call-process': 'Call process',
   script: 'Script',
   'entity-attach': 'Attach entity',
+  'entity-create': 'Create entity',
   gateway: 'Gateway',
   event: 'Event',
 };
@@ -58,6 +60,8 @@ export function taskFact(node: WorkflowNode): string {
       return node.scriptConfig?.script?.split('\n').find((line) => line.trim())?.trim() ?? '';
     case 'entity-attach':
       return node.entityAttachConfig?.entityType ? `reads ${node.entityAttachConfig.entityType}` : '';
+    case 'entity-create':
+      return node.entityCreateConfig?.entityType ? `creates ${node.entityCreateConfig.entityType}` : '';
     default:
       return '';
   }

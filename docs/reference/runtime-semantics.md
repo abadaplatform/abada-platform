@@ -220,6 +220,10 @@ Since 1.2 (V42) a `file` form field takes uploaded files; the full contract is
   its key, or one that was erased or fails its integrity check. The variables
   are left as they were; retrying evaluates the key again. At start the same
   problem refuses the start command, and no instance is created.
+- `ENTITY_NOT_CREATED` opens when an `entity-create` step cannot seal its entity:
+  the type refuses the values, or the business key exists. No entity or variable
+  is written; retrying evaluates the mapping again. An entity
+  the step did seal stays when the instance is cancelled or fails later.
 - An instance in entity `change` mode holds the entity's only open change
   request. Completing it applies, rejects or abandons the change in the
   completing transaction; failing or cancelling it abandons the change. A

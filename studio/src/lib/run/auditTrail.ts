@@ -260,6 +260,8 @@ function actionOf(entry: NodeTrailEntry, node: WorkflowNode | undefined, attempt
   }
   const read = entry.facts.findLast((fact) => fact.eventType === 'ENTITY_ATTACHED');
   if (read) return `Read ${entityReadLabel(read)}`;
+  const created = entry.facts.findLast((fact) => fact.eventType === 'ENTITY_SEALED');
+  if (created) return `Created ${entityReadLabel(created)}`;
   if (actor.kind === 'human') {
     // The decision is recorded just before the token leaves: it is the story even while the token is still here.
     if (status === 'completed' || entry.facts.some((fact) => fact.eventType === 'TASK_COMPLETED')) {
@@ -338,7 +340,7 @@ export function buildAuditTrail(
       nodeId: fact.eventType === 'PROCESS_STARTED' ? undefined : fact.activityId,
       action: fact.eventType === 'PROCESS_STARTED' ? 'Instance started'
         : fact.eventType === 'ENTITY_ATTACHED' ? `Started on ${entityReadLabel(fact)}`
-          : fact.eventType === 'ENTITY_CHANGE_COMMITTED' ? `${meta.label}: ${entityReadLabel(fact)}` : meta.label,
+          : fact.eventType === 'ENTITY_CHANGE_COMMITTED' || fact.eventType === 'ENTITY_SEALED' ? `${meta.label}: ${entityReadLabel(fact)}` : meta.label,
       actorName: fact.actor || 'system',
       tone: meta.tone,
     });

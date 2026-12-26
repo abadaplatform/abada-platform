@@ -1,0 +1,10 @@
+version: abada.io/v1
+kind: EntityType
+metadata:
+  key: person
+  name: Person
+business_key:
+  template: "PER-${seq:6}"
+fields:
+  - { name: full_name,   type: string, required: true, min_length: 2, classification: pii }
+  - { name: nationality, type: string, required: true, pattern: "^[A-Z]{2}$" }

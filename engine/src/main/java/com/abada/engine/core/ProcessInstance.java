@@ -41,8 +41,8 @@ public class ProcessInstance {
     private final List<EntityRead> entityReads = new ArrayList<>();
     private EntityAttacher entityAttacher = EntityAttacher.NONE;
 
-    /** An entity version read at {@code activityId}, or at start when it is null. */
-    public record EntityRead(String activityId, EntityAttacher.Attached attached) {}
+    /** An entity version read at {@code activityId}, or at start when it is null; or {@code created} there. */
+    public record EntityRead(String activityId, EntityAttacher.Attached attached, boolean created) {}
 
     /** A token stopped in the INCIDENT state during advance(); the engine opens the incident. */
     public record RuntimeIncident(String tokenId, String activityId,
@@ -522,6 +522,18 @@ public class ProcessInstance {
                 }
                 via = Via.of(firstFlow(pointer));
                 current = via == null ? null : via.flow().getTargetRef();
+            } else if (definition.getEntityCreate(pointer) != null) {
+                String refused = createEntity(definition.getEntityCreate(pointer));
+                if (refused != null) {
+                    // Nothing was written: an operator corrects the variables and retries.
+                    token.moveTo(pointer, ProcessToken.State.INCIDENT);
+                    incidents.add(new RuntimeIncident(token.id(), pointer,
+                            com.abada.engine.persistence.entity.IncidentEntity.Type.ENTITY_NOT_CREATED,
+                            "entity-create '" + pointer + "' could not create its entity: " + refused));
+                    return;
+                }
+                via = Via.of(firstFlow(pointer));
+                current = via == null ? null : via.flow().getTargetRef();
             } else if (definition.isExclusiveGateway(pointer)) {
                 GatewaySelector selector = new GatewaySelector();
                 GatewayMeta gw = definition.getGateways().get(pointer);
@@ -909,7 +921,9 @@ public class ProcessInstance {
 
     /** Attaches the entity the instance starts on, before it advances. Throws when it cannot be attached. */
     public EntityAttacher.Attached attachEntityAtStart(EntityBindingMeta binding, String businessKey) {
-        return attachEntity(null, binding.typeKey(), businessKey, binding.resultVariable());
+        EntityAttacher.Attached attached = entityAttacher.attach(binding.typeKey(), businessKey, null);
+        keep(null, attached, binding.resultVariable(), null, false);
+        return attached;
     }
 
     /** @return why the node's entity could not be attached, or null once it is */
@@ -920,26 +934,67 @@ public class ProcessInstance {
         } catch (com.abada.engine.expression.ExpressionEvaluationException exception) {
             return "its key could not be evaluated: " + exception.getReason();
         }
+        Integer version = null;
+        Object linkedId = null;
+        if (key instanceof Map<?, ?> link) {
+            // A link another entity holds: read the version it names, not the current one.
+            if (!node.typeKey().equals(link.get("type")) || !(link.get("version") instanceof Number number)) {
+                return "its key expression gives neither a key nor a link to an entity of type '" + node.typeKey()
+                        + "'";
+            }
+            version = number.intValue();
+            linkedId = link.get("id");
+            key = link.get("key");
+        }
         String businessKey = key instanceof String || key instanceof Number
                 ? com.abada.engine.entity.EntitySealService.keyText(key) : "";
         if (businessKey.isBlank()) return "its key expression gives no text";
+        if (!canAppendTo(node.appendTo())) return notAList(node.appendTo());
         try {
-            attachEntity(node.id(), node.typeKey(), businessKey, node.resultVariable());
+            EntityAttacher.Attached attached = entityAttacher.attach(node.typeKey(), businessKey, version);
+            if (version != null && !attached.entityId().equals(linkedId)) {
+                return "its link does not match the entity it names";
+            }
+            keep(node.id(), attached, node.resultVariable(), node.appendTo(), false);
             return null;
         } catch (EntityAttacher.RefusedException refused) {
             return refused.getMessage();
         }
     }
 
-    private EntityAttacher.Attached attachEntity(String activityId, String typeKey, String businessKey,
-            String resultVariable) {
-        EntityAttacher.Attached attached = entityAttacher.attach(typeKey, businessKey);
-        variables.put(resultVariable, attached.value());
-        entityReads.add(new EntityRead(activityId, attached));
-        return attached;
+    /** @return why the node's entity could not be created, or null once it is */
+    private String createEntity(EntityCreateMeta node) {
+        if (!canAppendTo(node.appendTo())) return notAList(node.appendTo());
+        try {
+            keep(node.id(), entityAttacher.create(this, node), node.resultVariable(), node.appendTo(), true);
+            return null;
+        } catch (EntityAttacher.RefusedException refused) {
+            return refused.getMessage();
+        }
     }
 
-    /** Returns and clears the entity versions read by this command. */
+    private boolean canAppendTo(String variable) {
+        Object present = variable == null ? null : variables.get(variable);
+        return present == null || present instanceof List<?>;
+    }
+
+    private static String notAList(String variable) {
+        return "variable '" + variable + "', which append_to names, is not a list";
+    }
+
+    private void keep(String activityId, EntityAttacher.Attached attached, String resultVariable, String appendTo,
+            boolean created) {
+        variables.put(resultVariable, attached.value());
+        if (appendTo != null) {
+            List<Object> gathered = variables.get(appendTo) instanceof List<?> present ? new ArrayList<>(present)
+                    : new ArrayList<>();
+            gathered.add(attached.value());
+            variables.put(appendTo, gathered);
+        }
+        entityReads.add(new EntityRead(activityId, attached, created));
+    }
+
+    /** Returns and clears the entity versions read or created by this command. */
     public List<EntityRead> takeEntityReads() {
         List<EntityRead> snapshot = List.copyOf(entityReads);
         entityReads.clear();

@@ -249,6 +249,7 @@ instance — other branches, timers — keeps going.
 | `LOOP_EXHAUSTED` | A loop reached `max_iterations` and has no `on_exhausted` | Retry (the step starts a fresh pass) or cancel |
 | `MISSING_CORRELATION_KEY` | A message wait has no `correlationKey` value | Set the variable, then retry |
 | `ENTITY_NOT_ATTACHED` | An `entity-attach` step found no entity with its key, or the entity was erased or fails its integrity check | Correct the variable that gives the key, then retry |
+| `ENTITY_NOT_CREATED` | An `entity-create` step could not sign its entity: a value breaks the Entity Type, or its key already exists | Correct the variables the message names, then retry |
 | `CHILD_FAILED` | A called process failed, was cancelled, or could not start (inputs, depth) and the call step has no `on_error` | Look at the child (it is linked from the instance), fix the cause, then retry: a new child starts |
 | `TOOL_OUTCOME_UNKNOWN` | An agent write was interrupted and its tool server takes no idempotency key, so it may or may not have happened | Check the target system, then confirm: **It happened** or **It did not happen**. The agent resumes with that fact; the write is never re-sent blindly |
 

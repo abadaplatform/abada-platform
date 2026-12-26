@@ -1,0 +1,16 @@
+version: abada.io/v1
+# Signs a Business Entity on the way, keeps it in a variable and adds it to a list.
+metadata: { key: hire, name: Hire }
+flow:
+  entry: start
+  nodes:
+    - { id: start, type: webhook, next: create }
+    - id: create
+      type: entity-create
+      entity_type: person
+      mapping: { full_name: "${name}", nationality: "${country}" }
+      result_variable: hired
+      append_to: team
+      next: wait
+    - { id: wait, type: human-input, description: Wait, assignees: [abada-task-user], next: done }
+    - { id: done, type: end }

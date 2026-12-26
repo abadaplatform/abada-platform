@@ -1,0 +1,57 @@
+version: abada.io/v1
+
+metadata:
+  key: business_licence_demo
+  name: Business licence demo
+  description: Signs a licence that links a company, which links its owners
+  variables:
+    - { name: company_ref, type: string }
+    - { name: activity, type: string }
+  entity:
+    type: business_licence
+    mode: create
+    mapping:
+      company: ${company}
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: Licence asked
+      next: ask
+
+    - id: ask
+      type: human-input
+      name: Ask for a licence
+      assignees: [abada-task-user]
+      formKey: licence
+      next: load_company
+
+    - id: load_company
+      type: entity-attach
+      name: Load the company
+      entity_type: company
+      key: ${company_ref}
+      result_variable: company
+      next: load_owner
+
+    # The key is a link: it reads the version of the owner the company was signed with.
+    - id: load_owner
+      type: entity-attach
+      name: Load the first owner
+      entity_type: person
+      key: ${company.data.owners[0]}
+      result_variable: first_owner
+      next: check
+
+    - id: check
+      type: human-input
+      name: Check the request
+      description: Check the company and its first owner in the Entity tab
+      assignees: [abada-task-user]
+      next: done
+
+    - id: done
+      type: end
+      name: Licence signed

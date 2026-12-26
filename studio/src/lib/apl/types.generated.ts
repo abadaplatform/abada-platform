@@ -38,7 +38,8 @@ export type APLNode =
   | APLSignalNode
   | APLCallProcessNode
   | APLForEachNode
-  | APLEntityAttachNode;
+  | APLEntityAttachNode
+  | APLEntityCreateNode;
 /**
  * This interface was referenced by `APLDocument`'s JSON-Schema
  * via the `definition` "nodeId".
@@ -132,7 +133,8 @@ export type NodeType =
   | 'signal'
   | 'call-process'
   | 'for-each'
-  | 'entity-attach';
+  | 'entity-attach'
+  | 'entity-create';
 
 /**
  * Abada Process Language (APL) abada.io/v1. Owned by the engine; Studio types are generated from it.
@@ -920,7 +922,7 @@ export interface APLEntityAttachNode {
    */
   entity_type: string;
   /**
-   * Expression giving the entity's business key, e.g. ${customer_ref}.
+   * Expression giving the entity's business key, e.g. ${customer_ref}, which reads its current version; or a link another entity holds, e.g. ${company.data.owner}, which reads the version it names.
    */
   key: string;
   /**
@@ -931,6 +933,46 @@ export interface APLEntityAttachNode {
    * Variable that receives the entity as {id, type, key, version, data}; pii fields are left out.
    */
   result_variable: string;
+  /**
+   * List variable the entity is also added to; created when it does not exist yet. A loop uses it to gather several entities.
+   */
+  append_to?: string;
+  loop?: Loop;
+  ui?: UiPosition;
+}
+/**
+ * Creates a Business Entity and seals its version 1 when the step is reached, without waiting for the end of the process. An entity that cannot be created stops the step with an incident.
+ *
+ * This interface was referenced by `APLDocument`'s JSON-Schema
+ * via the `definition` "entityCreateNode".
+ */
+export interface APLEntityCreateNode {
+  id: NodeId;
+  type: 'entity-create';
+  name?: NodeName;
+  /**
+   * What the step is for; also its name when `name` is left out.
+   */
+  description?: string;
+  next?: NodeRef;
+  /**
+   * Key of an Entity Type of the project.
+   */
+  entity_type: string;
+  /**
+   * Entity field name to an expression over the instance variables, e.g. ${owner_name}. Fields that a linked task form fills need no line.
+   */
+  mapping?: {
+    [k: string]: string;
+  };
+  /**
+   * Variable that receives the sealed entity as {id, type, key, version, data}; pii fields are left out. Map it to an entity field to link it.
+   */
+  result_variable: string;
+  /**
+   * List variable the entity is also added to; created when it does not exist yet. A loop uses it to gather several entities.
+   */
+  append_to?: string;
   loop?: Loop;
   ui?: UiPosition;
 }

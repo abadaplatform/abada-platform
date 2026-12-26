@@ -25,7 +25,9 @@ import java.util.regex.Pattern;
  * allow-list) and list items. Dates become {@code yyyy-MM-dd}, date-times ISO
  * 8601 in UTC, files their reference {@code {fileId, name, contentType, size,
  * sha256}} (never bytes). Integers must stay within ±2^53 so every JSON
- * reader, and the RFC 8785 hash, sees the same number.
+ * reader, and the RFC 8785 hash, sees the same number. A link to another
+ * entity becomes {@code {id, type, key, version, chain_sha256}}, read from the
+ * version it names and never from the value alone ({@link EntityLinks}).
  *
  * <p>Works on the type's stored JSON, so every constraint the B1 schema
  * accepts is enforced without a second model of it.
@@ -54,15 +56,17 @@ final class EntityDataValidator {
     /**
      * @param fields the type's {@code fields} array
      * @param values field name to mapped value (null when the expression gave nothing)
+     * @param links finds the entity versions the values link to
      */
-    static ObjectNode data(JsonNode fields, Map<String, Object> values) {
+    static ObjectNode data(JsonNode fields, Map<String, Object> values, EntityLinks.Resolver links) {
         List<String> problems = new ArrayList<>();
-        ObjectNode data = object(fields, values, "", problems);
+        ObjectNode data = object(fields, values, "", problems, links);
         if (!problems.isEmpty()) throw new Invalid(problems);
         return data;
     }
 
-    private static ObjectNode object(JsonNode fields, Map<?, ?> values, String prefix, List<String> problems) {
+    private static ObjectNode object(JsonNode fields, Map<?, ?> values, String prefix, List<String> problems,
+            EntityLinks.Resolver links) {
         ObjectNode out = NODES.objectNode();
         Set<String> declared = new HashSet<>();
         for (JsonNode field : fields) {
@@ -73,7 +77,7 @@ final class EntityDataValidator {
                 if (field.path("required").asBoolean(false)) problems.add(prefix + name + ": is required");
                 continue;
             }
-            JsonNode converted = value(field, value, prefix + name, problems);
+            JsonNode converted = value(field, value, prefix + name, problems, links);
             if (converted != null) out.set(name, converted);
         }
         for (Object key : values.keySet()) {
@@ -84,7 +88,8 @@ final class EntityDataValidator {
         return out;
     }
 
-    private static JsonNode value(JsonNode field, Object value, String at, List<String> problems) {
+    private static JsonNode value(JsonNode field, Object value, String at, List<String> problems,
+            EntityLinks.Resolver links) {
         String type = field.path("type").asText();
         switch (type) {
             case "string", "enum" -> {
@@ -160,19 +165,27 @@ final class EntityDataValidator {
             }
             case "object" -> {
                 if (!(value instanceof Map<?, ?> map)) return wrong(at, type, value, problems);
-                return object(field.path("fields"), map, at + ".", problems);
+                return object(field.path("fields"), map, at + ".", problems, links);
             }
             case "list" -> {
                 if (!(value instanceof List<?> list)) return wrong(at, type, value, problems);
                 ArrayNode items = NODES.arrayNode();
+                Set<String> linked = new HashSet<>();
                 for (int index = 0; index < list.size(); index++) {
                     Object item = list.get(index);
                     if (item == null) {
                         problems.add(at + "[" + index + "]: is null");
                         continue;
                     }
-                    JsonNode converted = value(field.path("items"), item, at + "[" + index + "]", problems);
-                    if (converted != null) items.add(converted);
+                    JsonNode converted = value(field.path("items"), item, at + "[" + index + "]", problems,
+                            links);
+                    if (converted == null) continue;
+                    if ("entity".equals(field.path("items").path("type").asText())
+                            && !linked.add(converted.path("id").asText())) {
+                        problems.add(at + "[" + index + "]: links entity '" + converted.path("key").asText()
+                                + "' a second time");
+                    }
+                    items.add(converted);
                 }
                 return items;
             }
@@ -188,6 +201,14 @@ final class EntityDataValidator {
                     if (part != null) reference.set(key, JSON.valueToTree(part));
                 }
                 return reference;
+            }
+            case "entity" -> {
+                try {
+                    return links.resolve(field.path("entity_type").asText(), value);
+                } catch (EntityLinks.NotLinkedException exception) {
+                    problems.add(at + ": " + exception.getMessage());
+                    return null;
+                }
             }
             default -> {
                 problems.add(at + ": unknown field type '" + type + "'");

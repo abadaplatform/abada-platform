@@ -3,6 +3,7 @@ import {
   addChangeProcess, addField, entityKeyOf, keyParts, keyTemplate, moveField, newEntityTypeSource, patchAt, patchMetadata, pointerLine,
   readEntityType, removeChangeProcess, removeField, renameField, setBusinessKey, setFieldType, toggleProcessField,
 } from './entityTypeModel';
+import company from '../../../../examples/entity-links-demo/resources/company.entity.yaml?raw';
 import kyc from '../../../../examples/entity-types/customer_kyc.entity.yaml?raw';
 import { sampleEntity, sampleForPattern, sampleKey } from './entityTypeSample';
 import { breakingChanges, usesOfType } from './entityTypeUsage';
@@ -23,6 +24,14 @@ describe('reading an Entity Type', () => {
     expect(model.fields[3]).toMatchObject({ type: 'enum', enum: ['low', 'medium', 'high'], classification: 'sensitive' });
     expect(model.processes[1]).toEqual({ key: 'kyc_risk_review', fields: ['risk_level'], approvals: { min: 2, four_eyes: true } });
     expect(model.retentionYears).toBe(10);
+  });
+
+  it('reads and writes links to another type', () => {
+    expect(modelOf(company).fields[2]).toMatchObject({ type: 'list', items: { type: 'entity', entity_type: 'person' } });
+    const linked = patchAt(setFieldType(company, ['fields', 0], 'entity'), ['fields', 0], { entity_type: 'person' });
+    expect(modelOf(linked).fields[0]).toMatchObject({ type: 'entity', entity_type: 'person', min_length: undefined });
+    expect(modelOf(setFieldType(linked, ['fields', 0], 'string')).fields[0].entity_type).toBeUndefined();
+    expect(sampleEntity(modelOf(linked))).toMatchObject({ data: { name: { type: 'person', version: 1 }, owners: [{ type: 'person' }] } });
   });
 
   it('reports the line of a syntax error, and a structure it cannot show', () => {
@@ -177,6 +186,15 @@ describe('types used by deployed processes', () => {
     const uses = usesOfType([definition(1, 'status: "${s}"'), definition(2, 'country: "${c}"')], 'customer_kyc');
     expect(uses).toEqual([{ processKey: 'kyc', name: 'KYC', version: 2, fields: ['country'] }]);
     expect(usesOfType([definition(1, '')], 'other')).toEqual([]);
+  });
+
+  it('counts the steps that create an entity on the way', () => {
+    const creator = { ...definition(1, ''), createdEntityFields: { person: ['full_name'] }, bpmnXml: `
+metadata: { key: kyc, entity: { type: company, mapping: { owners: "\${owners}" } } }
+flow: { nodes: [{ id: a, type: entity-create, entity_type: person, mapping: { nationality: "\${n}" } }] }` };
+    expect(usesOfType([creator], 'person')).toEqual([{ processKey: 'kyc', name: 'KYC', version: 1, fields: ['full_name'] }]);
+    expect(usesOfType([{ ...creator, createdEntityFields: undefined }], 'person')[0].fields).toEqual(['nationality']);
+    expect(usesOfType([creator], 'company')[0].fields).toEqual(['owners']);
   });
 
   it('leaves out a process that only reads entities of the type', () => {

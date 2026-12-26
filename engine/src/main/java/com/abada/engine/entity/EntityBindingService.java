@@ -4,6 +4,7 @@ import com.abada.engine.bpmn.compatibility.BpmnValidationIssue;
 import com.abada.engine.bpmn.compatibility.ValidationSeverity;
 import com.abada.engine.core.model.EntityAttachMeta;
 import com.abada.engine.core.model.EntityBindingMeta;
+import com.abada.engine.core.model.EntityCreateMeta;
 import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.forms.FormSnapshotService;
 import com.abada.engine.parser.AplParser;
@@ -11,6 +12,7 @@ import com.abada.engine.persistence.PersistenceService;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
@@ -46,6 +48,10 @@ import org.springframework.stereotype.Service;
  * only the fields listed for it, and has enough approving steps for the most
  * demanding change it can make. The type version it pins holds the approval
  * policy its instances follow.
+ *
+ * <p>Each {@code entity-create} node is checked and pinned the same way, against
+ * its own type. A field that links another entity needs that Entity Type in the
+ * project, and refuses a variable known to hold an entity of another type.
  */
 @Service
 public class EntityBindingService {
@@ -76,7 +82,11 @@ public class EntityBindingService {
         }
     }
 
-    public record Resolution(Binding binding, List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
+    /** What one {@code entity-create} node fills, and the type version it seals against. */
+    public record Creation(String typeKey, int typeVersion, Map<String, String> mapping) {}
+
+    /** @param creates by node id */
+    public record Resolution(Binding binding, Map<String, Creation> creates, List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
         public boolean ok() {
             return errors.isEmpty();
         }
@@ -97,8 +107,8 @@ public class EntityBindingService {
     }
 
     /**
-     * Checks the binding and the {@code entity-attach} nodes, and pins the type
-     * version a {@code create} binding seals against. Reading pins nothing here:
+     * Checks the binding and the {@code entity-attach} and {@code entity-create}
+     * nodes, and pins the type versions the process seals against. Reading pins nothing here:
      * every entity version names its own type version. Nothing happens for a
      * process that uses no entity.
      *
@@ -107,8 +117,8 @@ public class EntityBindingService {
     public Resolution resolve(String projectId, ParsedProcessDefinition definition, byte[] source, String deployedBy,
             List<FormSnapshotService.LinkedField> linked) {
         EntityBindingMeta meta = definition.getEntityBinding();
-        if (meta == null && definition.getEntityAttaches().isEmpty()) {
-            return new Resolution(null, List.of(), List.of());
+        if (meta == null && definition.getEntityAttaches().isEmpty() && definition.getEntityCreates().isEmpty()) {
+            return new Resolution(null, Map.of(), List.of(), List.of());
         }
         Map<String, EntityTypeService.Loaded> available = types.types(projectId);
         List<BpmnValidationIssue> errors = new ArrayList<>();
@@ -121,14 +131,36 @@ public class EntityBindingService {
                         pointers.getOrDefault(attach.id(), "/flow/nodes") + "/entity_type"));
             }
         }
-        if (meta == null) return new Resolution(null, errors, warnings);
+        Map<String, String> declared = declaredVariableTypes(source);
+        Map<String, String> held = entityVariables(definition);
+        Set<String> filled = new LinkedHashSet<>();
+        if (meta != null && meta.mode() != EntityBindingMeta.Mode.READ) filled.add(meta.typeKey());
+        definition.getEntityCreates().values().forEach(create -> filled.add(create.typeKey()));
+        Map<String, Creation> creates = new LinkedHashMap<>();
+        for (EntityCreateMeta create : definition.getEntityCreates().values()) {
+            Creation creation = creation(projectId, create, available, linked, declared, held,
+                    pointers.getOrDefault(create.id(), "/flow/nodes"), deployedBy, errors, warnings);
+            if (creation != null) creates.put(create.id(), creation);
+        }
+        if (!filled.isEmpty()) warnUncopied(filled, linked, warnings);
+        Binding binding = meta == null || meta.mode() == EntityBindingMeta.Mode.READ && available.containsKey(meta.typeKey())
+                ? null : binding(projectId, definition, meta, available, linked, declared, held, deployedBy, errors,
+                        warnings);
+        return errors.isEmpty() ? new Resolution(binding, creates, List.of(), warnings)
+                : new Resolution(null, Map.of(), errors, warnings);
+    }
+
+    /** The checked and pinned {@code metadata.entity}, or null once {@code errors} says why not. */
+    private Binding binding(String projectId, ParsedProcessDefinition definition, EntityBindingMeta meta,
+            Map<String, EntityTypeService.Loaded> available, List<FormSnapshotService.LinkedField> linked,
+            Map<String, String> declared, Map<String, String> held, String deployedBy,
+            List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
         EntityTypeService.Loaded loaded = available.get(meta.typeKey());
         if (loaded == null) {
             errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/type",
                     missingType(meta.typeKey())));
-            return new Resolution(null, errors, warnings);
+            return null;
         }
-        if (meta.mode() == EntityBindingMeta.Mode.READ) return new Resolution(null, errors, warnings);
         EntityTypeDocument type = loaded.document();
         boolean change = meta.mode() == EntityBindingMeta.Mode.CHANGE;
         EntityTypeDocument.ChangeProcess allowed = change ? type.changeProcess(definition.getId()) : null;
@@ -136,53 +168,35 @@ public class EntityBindingService {
             errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, "/metadata/entity/type", "Entity Type '"
                     + type.key() + "' does not list '" + definition.getId() + "' under change.processes, so this"
                     + " process may not change its entities"));
-            return new Resolution(null, errors, warnings);
+            return null;
         }
-        Map<String, String> declared = declaredVariableTypes(source);
-        Map<String, String> mapping = withLinkedFields(meta, type, linked, errors, warnings);
-        if (mapping.isEmpty() && errors.isEmpty()) {
+        int before = errors.size();
+        Target target = new Target("/metadata/entity/mapping", null, "this process", "metadata.entity.mapping");
+        Map<String, String> mapping = withLinkedFields(target, meta.mapping(),
+                meta.mode() == EntityBindingMeta.Mode.CREATE, type, linked, errors, warnings);
+        if (mapping.isEmpty() && errors.size() == before) {
             errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity", "this process fills no field of"
                     + " Entity Type '" + type.key() + "': link a task form to it, or write metadata.entity.mapping"));
-            return new Resolution(null, errors, warnings);
+            return null;
         }
-        for (Map.Entry<String, String> mapped : mapping.entrySet()) {
-            String pointer = "/metadata/entity/mapping/" + mapped.getKey();
-            EntityTypeDocument.Field field = type.field(mapped.getKey());
-            if (field == null) {
-                errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, pointer, "'" + mapped.getKey()
-                        + "' is not a field of Entity Type '" + type.key() + "'"));
-                continue;
-            }
-            if (change && !allowed.fields().contains(field.name())) {
-                errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, pointer, "process '" + definition.getId()
-                        + "' may not change '" + field.name() + "': Entity Type '" + type.key() + "' allows it "
-                        + allowed.fields()));
-                continue;
-            }
-            Matcher single = SINGLE_VARIABLE.matcher(mapped.getValue().strip());
-            if (single.matches()) {
-                String variableType = declared.get(single.group(1));
-                if (variableType != null && !compatible(field.type(), variableType)) {
-                    errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, pointer, "field '" + field.name()
-                            + "' is a " + field.type().wireName() + " but variable '" + single.group(1)
-                            + "' is declared as " + variableType));
+        if (change) {
+            for (String field : mapping.keySet()) {
+                if (type.field(field) != null && !allowed.fields().contains(field)) {
+                    errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, target.pointer() + "/" + field, "process '"
+                            + definition.getId() + "' may not change '" + field + "': Entity Type '" + type.key()
+                            + "' allows it " + allowed.fields()));
                 }
             }
         }
+        checkMapping(target, type, mapping, available, declared, held, errors);
         if (change) {
             approvals(meta, type, allowed, mapping, errors);
-            if (!errors.isEmpty()) return new Resolution(null, errors, warnings);
+            if (!errors.isEmpty()) return null;
             PinnedType pinned = pin(projectId, loaded.resource().getContent(), type, deployedBy);
-            return new Resolution(new Binding(type.key(), pinned.version(), meta.mode().wireName(), null, mapping,
-                    meta.reason(), meta.approvedBy()), List.of(), warnings);
+            return new Binding(type.key(), pinned.version(), meta.mode().wireName(), null, mapping, meta.reason(),
+                    meta.approvedBy());
         }
-        for (EntityTypeDocument.Field field : type.fields()) {
-            if (field.required() && !mapping.containsKey(field.name())) {
-                errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/mapping",
-                        "required field '" + field.name() + "' of Entity Type '" + type.key()
-                                + "' is not mapped and no linked form field fills it"));
-            }
-        }
+        checkRequired(target, type, mapping, errors);
         if (type.businessKey().fromStartInput() != null && !declared.isEmpty()
                 && !declared.containsKey(type.businessKey().fromStartInput())) {
             errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/type", "Entity Type '"
@@ -196,19 +210,118 @@ public class EntityBindingService {
                                 + "' is not deployed in this project"));
             }
         }
-        if (!errors.isEmpty()) return new Resolution(null, errors, warnings);
+        if (!errors.isEmpty()) return null;
         PinnedType pinned = pin(projectId, loaded.resource().getContent(), type, deployedBy);
-        if (type.businessKey().parts().stream().anyMatch(part -> part instanceof EntityTypeDocument.Sequence)) {
-            // Seals only update this row (which locks it), so concurrent seals never share a number.
-            Integer present = jdbc.queryForObject("SELECT COUNT(*) FROM entity_key_sequences WHERE project_id = ?"
-                    + " AND type_key = ?", Integer.class, projectId, type.key());
-            if (present == null || present == 0) {
-                jdbc.update("INSERT INTO entity_key_sequences (project_id, type_key, last_value) VALUES (?, ?, 0)",
-                        projectId, type.key());
+        ensureSequence(projectId, type);
+        return new Binding(type.key(), pinned.version(), meta.mode().wireName(), meta.sealOn().wireName(), mapping,
+                null, null);
+    }
+
+    /** The checked and pinned mapping of an {@code entity-create} node, or null once {@code errors} says why not. */
+    private Creation creation(String projectId, EntityCreateMeta node, Map<String, EntityTypeService.Loaded> available,
+            List<FormSnapshotService.LinkedField> linked, Map<String, String> declared, Map<String, String> held,
+            String pointer, String deployedBy, List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
+        Target target = new Target(pointer + "/mapping", node.id(), "step '" + node.id() + "'", "its mapping");
+        EntityTypeService.Loaded loaded = available.get(node.typeKey());
+        if (loaded == null) {
+            errors.add(target.issue(BINDING_CODE, pointer + "/entity_type", missingType(node.typeKey())));
+            return null;
+        }
+        EntityTypeDocument type = loaded.document();
+        int before = errors.size();
+        Map<String, String> mapping = withLinkedFields(target, node.mapping(), true, type, linked, errors, warnings);
+        checkMapping(target, type, mapping, available, declared, held, errors);
+        checkRequired(target, type, mapping, errors);
+        if (mapping.isEmpty() && errors.size() == before) {
+            errors.add(target.issue(BINDING_CODE, target.pointer(), "this step fills no field of Entity Type '"
+                    + type.key() + "': link a task form to it, or write its mapping"));
+        }
+        if (errors.size() > before) return null;
+        PinnedType pinned = pin(projectId, loaded.resource().getContent(), type, deployedBy);
+        ensureSequence(projectId, type);
+        return new Creation(type.key(), pinned.version(), mapping);
+    }
+
+    /** What fills an entity: {@code metadata.entity} ({@code nodeId} null) or an {@code entity-create} node. */
+    private record Target(String pointer, String nodeId, String subject, String where) {
+        BpmnValidationIssue issue(String code, String path, String message) {
+            return new BpmnValidationIssue(code, ValidationSeverity.ERROR, message, null, nodeId,
+                    AplParser.LANGUAGE_VERSION, null, null, path);
+        }
+    }
+
+    private static void checkMapping(Target target, EntityTypeDocument type, Map<String, String> mapping,
+            Map<String, EntityTypeService.Loaded> available, Map<String, String> declared, Map<String, String> held,
+            List<BpmnValidationIssue> errors) {
+        for (Map.Entry<String, String> mapped : mapping.entrySet()) {
+            String pointer = target.pointer() + "/" + mapped.getKey();
+            EntityTypeDocument.Field field = type.field(mapped.getKey());
+            if (field == null) {
+                errors.add(target.issue(BINDING_CODE, pointer, "'" + mapped.getKey()
+                        + "' is not a field of Entity Type '" + type.key() + "'"));
+                continue;
+            }
+            for (String linkedType : field.linkedTypes()) {
+                if (!available.containsKey(linkedType)) {
+                    errors.add(target.issue(BINDING_CODE, pointer, "field '" + field.name() + "' links to "
+                            + missingType(linkedType)));
+                }
+            }
+            Matcher single = SINGLE_VARIABLE.matcher(mapped.getValue().strip());
+            if (!single.matches()) continue;
+            String variable = single.group(1);
+            String variableType = declared.get(variable);
+            if (variableType != null && !compatible(field.type(), variableType)) {
+                errors.add(target.issue(BINDING_CODE, pointer, "field '" + field.name() + "' is a "
+                        + field.type().wireName() + " but variable '" + variable + "' is declared as "
+                        + variableType));
+            } else if (held.containsKey(variable) && !held.get(variable).equals(field.entityType())) {
+                errors.add(target.issue(BINDING_CODE, pointer, "variable '" + variable + "' holds an entity of type '"
+                        + held.get(variable) + "', but field '" + field.name() + "' is "
+                        + (field.entityType() == null ? "a " + field.type().wireName()
+                                : "a link to '" + field.entityType() + "'")
+                        + (field.type() == EntityTypeDocument.FieldType.LIST ? "; write ${[" + variable + "]}" : "")));
             }
         }
-        return new Resolution(new Binding(type.key(), pinned.version(), meta.mode().wireName(),
-                meta.sealOn().wireName(), mapping, null, null), List.of(), warnings);
+    }
+
+    private static void checkRequired(Target target, EntityTypeDocument type, Map<String, String> mapping,
+            List<BpmnValidationIssue> errors) {
+        for (EntityTypeDocument.Field field : type.fields()) {
+            if (field.required() && !mapping.containsKey(field.name())) {
+                errors.add(target.issue(BINDING_CODE, target.pointer(), "required field '" + field.name()
+                        + "' of Entity Type '" + type.key() + "' is not mapped and no linked form field fills it"));
+            }
+        }
+    }
+
+    /** The variables that hold an entity, with its type: a variable two steps fill with different types is left out. */
+    private static Map<String, String> entityVariables(ParsedProcessDefinition definition) {
+        Map<String, Set<String>> types = new LinkedHashMap<>();
+        EntityBindingMeta meta = definition.getEntityBinding();
+        if (meta != null && meta.resultVariable() != null) {
+            types.computeIfAbsent(meta.resultVariable(), name -> new LinkedHashSet<>()).add(meta.typeKey());
+        }
+        definition.getEntityAttaches().values().forEach(node -> types.computeIfAbsent(node.resultVariable(),
+                name -> new LinkedHashSet<>()).add(node.typeKey()));
+        definition.getEntityCreates().values().forEach(node -> types.computeIfAbsent(node.resultVariable(),
+                name -> new LinkedHashSet<>()).add(node.typeKey()));
+        Map<String, String> held = new LinkedHashMap<>();
+        types.forEach((variable, found) -> {
+            if (found.size() == 1) held.put(variable, found.iterator().next());
+        });
+        return held;
+    }
+
+    /** Seals only update this row (which locks it), so concurrent seals never share a number. */
+    private void ensureSequence(String projectId, EntityTypeDocument type) {
+        if (type.businessKey().parts().stream().noneMatch(part -> part instanceof EntityTypeDocument.Sequence)) return;
+        Integer present = jdbc.queryForObject("SELECT COUNT(*) FROM entity_key_sequences WHERE project_id = ?"
+                + " AND type_key = ?", Integer.class, projectId, type.key());
+        if (present == null || present == 0) {
+            jdbc.update("INSERT INTO entity_key_sequences (project_id, type_key, last_value) VALUES (?, ?, 0)",
+                    projectId, type.key());
+        }
     }
 
     /** A change nobody could ever approve enough is refused at deployment, not at the end of the process. */
@@ -228,19 +341,14 @@ public class EntityBindingService {
      * The mapping to pin: what the process wrote, then {@code ${variable}} for
      * each linked form field it did not map. A mapping written by hand wins.
      */
-    private static Map<String, String> withLinkedFields(EntityBindingMeta meta, EntityTypeDocument type,
-            List<FormSnapshotService.LinkedField> linked, List<BpmnValidationIssue> errors,
+    private static Map<String, String> withLinkedFields(Target target, Map<String, String> written, boolean creates,
+            EntityTypeDocument type, List<FormSnapshotService.LinkedField> linked, List<BpmnValidationIssue> errors,
             List<BpmnValidationIssue> warnings) {
-        Map<String, String> mapping = new LinkedHashMap<>(meta.mapping());
+        Map<String, String> mapping = new LinkedHashMap<>(written);
         Map<String, List<FormSnapshotService.LinkedField>> byField = new LinkedHashMap<>();
-        Set<String> otherForms = new LinkedHashSet<>();
         for (FormSnapshotService.LinkedField field : linked) {
             if (field.link().entityType().equals(type.key())) {
                 byField.computeIfAbsent(field.link().entityField(), name -> new ArrayList<>()).add(field);
-            } else if (otherForms.add(field.formKey())) {
-                warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, field.nodeId(), "form '" + field.formKey()
-                        + "' is linked to Entity Type '" + field.link().entityType() + "', but this process " + meta.mode().wireName() + "s '"
-                        + type.key() + "': its fields are not copied into the entity"));
             }
         }
         for (EntityTypeDocument.Field field : type.fields()) {
@@ -250,11 +358,11 @@ public class EntityBindingService {
             sources.forEach(source -> variables.putIfAbsent(source.link().variable(), source.formKey()));
             if (!mapping.containsKey(field.name())) {
                 if (variables.size() > 1) {
-                    errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/mapping", "field '"
+                    errors.add(target.issue(BINDING_CODE, target.pointer(), "field '"
                             + field.name() + "' is filled by several form fields: " + variables.entrySet().stream()
                                     .map(entry -> "'" + entry.getKey() + "' (form '" + entry.getValue() + "')")
                                     .collect(Collectors.joining(", "))
-                            + "; use one variable name, or choose one in metadata.entity.mapping"));
+                            + "; use one variable name, or choose one in " + target.where()));
                     // Listed so it is not also reported as missing; the deployment is refused anyway.
                     mapping.put(field.name(), expression(sources.getFirst()));
                     continue;
@@ -265,15 +373,29 @@ public class EntityBindingService {
             List<FormSnapshotService.LinkedField> read = sources.stream()
                     .filter(source -> expression(source).equals(mapped)).toList();
             // A field left blank in a change stays as it is.
-            if (meta.mode() == EntityBindingMeta.Mode.CREATE && field.required() && !read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
+            if (creates && field.required() && !read.isEmpty()
+                    && read.stream().allMatch(source -> source.link().canBeBlank())) {
                 FormSnapshotService.LinkedField first = read.getFirst();
                 warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, first.nodeId(), "form '" + first.formKey()
                         + "': field '" + first.link().variable() + "' can be left blank or hidden, and required entity field '"
-                        + field.name() + "' reads it when the process ends; unless another step sets it, the process"
-                        + " cannot complete"));
+                        + field.name() + "' reads it when " + (target.nodeId() == null
+                                ? "the process ends; unless another step sets it, the process cannot complete"
+                                : target.subject() + " runs; unless another step sets it, that step stops")));
             }
         }
         return mapping;
+    }
+
+    private static void warnUncopied(Set<String> filled, List<FormSnapshotService.LinkedField> linked,
+            List<BpmnValidationIssue> warnings) {
+        Set<String> forms = new LinkedHashSet<>();
+        for (FormSnapshotService.LinkedField field : linked) {
+            if (filled.contains(field.link().entityType()) || !forms.add(field.formKey())) continue;
+            warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, field.nodeId(), "form '" + field.formKey()
+                    + "' is linked to Entity Type '" + field.link().entityType() + "', but this process only fills "
+                    + filled.stream().map(type -> "'" + type + "'").collect(Collectors.joining(", "))
+                    + ": its fields are not copied into an entity"));
+        }
     }
 
     private static String expression(FormSnapshotService.LinkedField field) {
@@ -332,6 +454,26 @@ public class EntityBindingService {
         }
     }
 
+    /** JSON for the definition column; null when no step creates an entity. */
+    public String createsToJson(Map<String, Creation> creates) {
+        if (creates.isEmpty()) return null;
+        try {
+            return JSON.writeValueAsString(creates);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Cannot serialise entity-create steps", exception);
+        }
+    }
+
+    /** What this node of a deployment creates, or null. */
+    public Creation creation(String json, String nodeId) {
+        if (json == null || json.isBlank()) return null;
+        try {
+            return JSON.readValue(json, new TypeReference<Map<String, Creation>>() {}).get(nodeId);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored entity-create steps are unreadable", exception);
+        }
+    }
+
     public Binding fromJson(String json) {
         if (json == null || json.isBlank()) return null;
         try {
@@ -348,7 +490,7 @@ public class EntityBindingService {
             case NUMBER -> "number".equals(variableType) || "integer".equals(variableType);
             case INTEGER -> "integer".equals(variableType);
             case BOOLEAN -> "boolean".equals(variableType);
-            case OBJECT, FILE -> "object".equals(variableType);
+            case OBJECT, FILE, ENTITY -> "object".equals(variableType);
             case LIST -> "list".equals(variableType);
         };
     }

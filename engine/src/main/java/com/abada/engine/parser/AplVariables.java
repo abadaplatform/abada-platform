@@ -148,6 +148,9 @@ final class AplVariables {
         definition.getEntityAttaches().values().forEach(attach -> check(attach.id(),
                 identifiers(attach.keyExpression()), "key", declared, nodes, predecessors, pointerById, reported,
                 warnings));
+        definition.getEntityCreates().values().forEach(create -> create.mapping().forEach((field, expression) ->
+                check(create.id(), identifiers(expression), "field '" + field + "'", declared, nodes, predecessors,
+                        pointerById, reported, warnings)));
         definition.getAllAgentRoutes().forEach((nodeId, routes) -> {
             // A route's when reads the agent's own result besides what earlier steps wrote.
             String result = nodes.containsKey(nodeId)
@@ -215,7 +218,10 @@ final class AplVariables {
                 rule.path("then").fieldNames().forEachRemaining(written::add);
                 rule.path("otherwise").path("then").fieldNames().forEachRemaining(written::add);
             });
-            case "entity-attach" -> written.add(node.path("result_variable").asText());
+            case "entity-attach", "entity-create" -> {
+                written.add(node.path("result_variable").asText());
+                if (node.has("append_to")) written.add(node.path("append_to").asText());
+            }
             default -> { }
         }
         return written;

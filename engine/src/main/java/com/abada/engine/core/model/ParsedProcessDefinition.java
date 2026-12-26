@@ -40,6 +40,8 @@ public class ParsedProcessDefinition implements Serializable {
     private EntityBindingMeta entityBinding;
     /** The {@code entity-attach} nodes (ADR-004, B3), by node id. */
     private Map<String, EntityAttachMeta> entityAttaches = Map.of();
+    /** The {@code entity-create} nodes, by node id. */
+    private Map<String, EntityCreateMeta> entityCreates = Map.of();
 
     /** A node's {@code evidence: { payloads, retention_days }}; null fields leave the project's setting. */
     public record EvidenceOverride(String payloads, Integer retentionDays) implements java.io.Serializable {}
@@ -148,6 +150,20 @@ public class ParsedProcessDefinition implements Serializable {
 
     public EntityAttachMeta getEntityAttach(String activityId) {
         return entityAttaches.get(activityId);
+    }
+
+    /** Declares the {@code entity-create} nodes (set once by the parser). */
+    public ParsedProcessDefinition withEntityCreates(Map<String, EntityCreateMeta> declared) {
+        this.entityCreates = Collections.unmodifiableMap(new LinkedHashMap<>(declared));
+        return this;
+    }
+
+    public Map<String, EntityCreateMeta> getEntityCreates() {
+        return entityCreates;
+    }
+
+    public EntityCreateMeta getEntityCreate(String activityId) {
+        return entityCreates.get(activityId);
     }
 
     public Set<String> getSensitiveVariables() {
@@ -496,6 +512,7 @@ public class ParsedProcessDefinition implements Serializable {
         ids.addAll(scriptTasks.keySet());
         ids.addAll(decisionTables.keySet());
         ids.addAll(entityAttaches.keySet());
+        ids.addAll(entityCreates.keySet());
         ids.addAll(flowGraph.keySet());
         flowGraph.values().forEach(ids::addAll);
         return ids;
@@ -618,6 +635,7 @@ public class ParsedProcessDefinition implements Serializable {
         if (scriptTasks.containsKey(id)) return scriptTasks.get(id).name();
         if (decisionTables.containsKey(id)) return decisionTables.get(id).name();
         if (entityAttaches.containsKey(id)) return entityAttaches.get(id).name();
+        if (entityCreates.containsKey(id)) return entityCreates.get(id).name();
         if (events.containsKey(id)) {
             return events.get(id).name();
         }

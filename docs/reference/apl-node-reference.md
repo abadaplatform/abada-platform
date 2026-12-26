@@ -56,6 +56,7 @@ BPMN *pattern* it replaces with a simpler, safer shape.
 | `engine-task` | Engine Task | Service Task (external task on a worker topic) | Camunda external task / generic service task |
 | `script` | Script Step | Script Task | Sandboxed in-transaction JavaScript without Java access; operator opt-in (`ABADA_SCRIPTS_ENABLED`) |
 | `entity-attach` | Attach Entity | none (APL only) | Reads a sealed Business Entity into a variable, pinned to its version |
+| `entity-create` | Create Entity | none (APL only) | Signs a new Business Entity mid-run and puts it in a variable, ready to be linked |
 | `human-input` (alias `approval-gate`) | Human Input | User Task | Human review task with candidate groups |
 | `decision-table` | DMN Rule Table | Business Rule Task (DMN table) | Camunda DMN table binding — executed by the engine in-transaction |
 | `condition` | Exclusive Gateway | Exclusive Gateway | BPMN exclusive gateway (exactly one branch, with a default flow) |
@@ -415,9 +416,10 @@ When the whole process is about one entity, declare `metadata.entity` with
 | Property | Type | Required | What it does |
 | --- | --- | --- | --- |
 | `entity_type` | string | **yes** | Key of an Entity Type of the project. |
-| `key` | expression | **yes** | Gives the business key, for example `${customer_ref}`. |
+| `key` | expression | **yes** | Gives the business key, for example `${customer_ref}`, which reads the current version. Or gives a link another entity holds, for example `${company.data.owner}`, which reads the version it names. |
 | `mode` | string | no | `read`, the default and only mode. |
 | `result_variable` | string | **yes** | Receives `{ id, type, key, version, data }`. `pii` fields are left out of `data`. |
+| `append_to` | string | no | List variable the entity is also added to, created when it does not exist. |
 | `next` | nodeId | **yes** | The node that runs next. |
 
 ```yaml
@@ -432,6 +434,43 @@ When the whole process is about one entity, declare `metadata.entity` with
 
 An entity that cannot be read stops the step with an `ENTITY_NOT_ATTACHED`
 incident. See [`business-entities.md`](business-entities.md#attaching-an-entity).
+
+---
+
+### 4.5b Create Entity — `entity-create`
+
+**What it does.** Creates a Business Entity and signs its version 1 as soon as the
+step is reached, without waiting for the end of the process.
+
+**When to use it.** When the process needs a second record on the way: a change
+of owner first creates the person, then links them to the company. For the
+record the whole process produces, declare `metadata.entity` instead.
+
+**BPMN equivalent.** None; in BPMN this is a service task calling a registry.
+
+| Property | Type | Required | What it does |
+| --- | --- | --- | --- |
+| `entity_type` | string | **yes** | Key of an Entity Type of the project. |
+| `mapping` | map | no | Entity field to expression, as in `metadata.entity`. Fields a linked task form fills need no line. |
+| `result_variable` | string | **yes** | Receives `{ id, type, key, version, data }`. `pii` fields are left out of `data`. Map it to an `entity` field to link it. |
+| `append_to` | string | no | List variable the entity is also added to, created when it does not exist. |
+| `loop` | object | no | Bounds the step when it is on a cycle. |
+| `next` | nodeId | **yes** | The node that runs next. |
+
+```yaml
+- id: create_owner
+  type: entity-create
+  entity_type: person
+  mapping:
+    full_name: ${owner_name}
+  result_variable: new_owner
+  next: review
+```
+
+Values the type refuses, or a key that already exists, stop the step with an
+`ENTITY_NOT_CREATED` incident and write nothing. Once signed, the entity stays even
+if the instance is cancelled. See
+[`business-entities.md`](business-entities.md#creating-an-entity-mid-run).
 
 ---
 

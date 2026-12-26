@@ -47,7 +47,9 @@ public record EntityTypeDocument(String key, String name, String description, St
     public static final int MAX_LITERAL_KEY_LENGTH = 128;
 
     public enum FieldType {
-        STRING, NUMBER, INTEGER, BOOLEAN, DATE, DATETIME, ENUM, OBJECT, LIST, FILE;
+        STRING, NUMBER, INTEGER, BOOLEAN, DATE, DATETIME, ENUM, OBJECT, LIST, FILE,
+        /** A link to one signed version of another entity ({@code entity_type} names its type). */
+        ENTITY;
 
         static FieldType fromWire(String value) {
             return valueOf(value.toUpperCase(java.util.Locale.ROOT));
@@ -71,9 +73,13 @@ public record EntityTypeDocument(String key, String name, String description, St
         }
     }
 
-    /** One declared field. {@code fields} for objects, {@code items} for lists. */
+    /**
+     * One declared field. {@code fields} for objects, {@code items} for lists,
+     * {@code entityType} for links to another entity.
+     */
     public record Field(String name, FieldType type, String label, String description, boolean required,
-            Classification classification, List<String> enumValues, List<Field> fields, Field items) {
+            Classification classification, List<String> enumValues, List<Field> fields, Field items,
+            String entityType) {
         public Field {
             enumValues = enumValues == null ? List.of() : List.copyOf(enumValues);
             fields = fields == null ? List.of() : List.copyOf(fields);
@@ -83,6 +89,15 @@ public record EntityTypeDocument(String key, String name, String description, St
         public boolean sensitive() {
             return classification == Classification.SENSITIVE || fields.stream().anyMatch(Field::sensitive)
                     || items != null && items.sensitive();
+        }
+
+        /** The Entity Types this field links to, in itself, its sub-fields or its list items. */
+        public Set<String> linkedTypes() {
+            Set<String> types = new java.util.LinkedHashSet<>();
+            if (entityType != null) types.add(entityType);
+            fields.forEach(field -> types.addAll(field.linkedTypes()));
+            if (items != null) types.addAll(items.linkedTypes());
+            return types;
         }
     }
 
@@ -275,7 +290,7 @@ public record EntityTypeDocument(String key, String name, String description, St
                     }
                 }
                 items = new Field("items", itemType, null, null, false, Classification.PUBLIC, itemEnum,
-                        itemFields, null);
+                        itemFields, null, linkedType(itemNode, at + "/items", itemType, issues));
             }
         } else if (type == FieldType.LIST) {
             issues.add(new Issue(at, "list field '" + name + "' must declare items"));
@@ -283,7 +298,18 @@ public record EntityTypeDocument(String key, String name, String description, St
         Classification classification = Classification.valueOf(
                 node.path("classification").asText("public").toUpperCase(java.util.Locale.ROOT));
         return new Field(name, type, node.path("label").asText(null), node.path("description").asText(null),
-                node.path("required").asBoolean(false), classification, enumValues, children, items);
+                node.path("required").asBoolean(false), classification, enumValues, children, items,
+                linkedType(node, at, type, issues));
+    }
+
+    private static String linkedType(JsonNode node, String at, FieldType type, List<Issue> issues) {
+        if (type == FieldType.ENTITY && !node.has("entity_type")) {
+            issues.add(new Issue(at, "an entity field must name the Entity Type it links to in entity_type"));
+        }
+        if (type != FieldType.ENTITY && node.has("entity_type")) {
+            issues.add(new Issue(at + "/entity_type", "entity_type applies to entity fields only"));
+        }
+        return node.path("entity_type").asText(null);
     }
 
     private static List<String> enumValues(JsonNode node, String at, FieldType type, List<Issue> issues) {

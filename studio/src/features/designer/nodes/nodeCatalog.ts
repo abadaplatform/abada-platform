@@ -9,7 +9,7 @@ import { NODE_ACCENT, eventAccent } from './nodeStyle';
  */
 export type NodeKind =
   | 'start' | 'end' | 'message' | 'timer' | 'signal'
-  | 'agent' | 'human-input' | 'engine-task' | 'script' | 'entity-attach'
+  | 'agent' | 'human-input' | 'engine-task' | 'script' | 'entity-attach' | 'entity-create'
   | 'decision-table' | 'exclusive' | 'parallel' | 'inclusive' | 'event-gateway'
   | 'call-process' | 'for-each';
 
@@ -52,6 +52,8 @@ export const NODE_KINDS: readonly NodeKindSpec[] = [
     description: 'A short in-transaction script (operator-enabled)', keywords: 'script javascript code' },
   { kind: 'entity-attach', type: 'entity-attach', label: 'Attach entity', group: 'Work', aplType: 'entity-attach',
     description: 'Reads a sealed entity by its key and pins the version it read', keywords: 'business entity record read load pin version' },
+  { kind: 'entity-create', type: 'entity-create', label: 'Create entity', group: 'Work', aplType: 'entity-create',
+    description: 'Signs a new entity now, so the next steps can link it', keywords: 'business entity record new seal sign link' },
   { kind: 'decision-table', type: 'dmn', label: 'Decision table', group: 'Decisions & routing',
     aplType: 'decision-table', description: 'Deterministic rules decide outputs from inputs',
     keywords: 'dmn rules policy decision table' },
@@ -109,7 +111,7 @@ export const isNodeKind = (value: string): value is NodeKind => BY_KIND.has(valu
 const DEFAULT_TITLE: Record<NodeKind, string> = {
   start: 'Start', end: 'End', message: 'Wait for message', timer: 'Wait', signal: 'Wait for signal',
   agent: 'Agent', 'human-input': 'Review', 'engine-task': 'Engine task', script: 'Script',
-  'entity-attach': 'Attach entity',
+  'entity-attach': 'Attach entity', 'entity-create': 'Create entity',
   'decision-table': 'Decision', exclusive: 'Decide', parallel: 'In parallel', inclusive: 'Any of',
   'event-gateway': 'First event', 'call-process': 'Call process', 'for-each': 'For each',
 };
@@ -149,6 +151,9 @@ export function createNode(kind: NodeKind, id: string, position: { x: number; y:
       break;
     case 'entity-attach':
       node.entityAttachConfig = { entityType: '', key: '', mode: 'read', resultVariable: '' };
+      break;
+    case 'entity-create':
+      node.entityCreateConfig = { entityType: '', resultVariable: '' };
       break;
     case 'decision-table':
       node.dmnConfig = {

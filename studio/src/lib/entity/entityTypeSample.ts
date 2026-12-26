@@ -43,13 +43,15 @@ export function sampleValue(field: EntityField): unknown {
     case 'enum': return field.enum[0] ?? '';
     case 'object': return sampleData(field.fields);
     case 'list': return field.items ? [sampleItem(field.items, field.name)] : [];
+    case 'entity': return { id: '…', type: field.entity_type ?? '…', key: 'KEY-000001', version: 1, chain_sha256: '…' };
     case 'file': return { fileId: '…', name: `${field.name}.pdf`, contentType: 'application/pdf', size: 48213, sha256: '…' };
     default: return sampleText(field);
   }
 }
 
 const sampleItem = (items: EntityListItems, name: string): unknown => sampleValue({
-  name, type: items.type, label: '', description: '', required: false, classification: 'public', enum: items.enum, fields: items.fields });
+  name, type: items.type, label: '', description: '', required: false, classification: 'public', enum: items.enum, fields: items.fields,
+  entity_type: items.entity_type });
 
 const sampleData = (fields: EntityField[]): Record<string, unknown> =>
   Object.fromEntries(fields.filter((field) => field.name).map((field) => [field.name, sampleValue(field)]));

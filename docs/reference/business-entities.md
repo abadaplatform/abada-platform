@@ -1,12 +1,13 @@
-# Business Entities (create, seal, attach, change)
+# Business Entities (create, seal, attach, link, change)
 
 Status: **B2, B3 and B4 implemented.** A process in `create` mode seals a signed,
 verifiable entity when it completes; another process attaches it, read only, at
 start or mid-run; a process in `change` mode proposes the next version, which is
-sealed once people approve it. Crypto-shredding and offline
+sealed once people approve it. An entity can link others, and a step can create one
+mid-run. Crypto-shredding and offline
 verification are B5 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
-Nothing here changes a process without `metadata.entity`.
+Nothing here changes a process without `metadata.entity` or an entity step.
 
 ## Draft, then sealed
 
@@ -17,7 +18,8 @@ There is one concept, the **entity**, in one of two states:
 | **Draft** | The instance is still running | The mapping evaluated over the instance's current variables. Computed on every read: nothing is stored, hashed, signed or numbered, and the business key is only a preview. |
 | **Sealed** | The instance completed | Version 1, stored, hashed, chained and signed. It can no longer be edited: a [change](#changing-an-entity) seals the next version beside it. |
 
-A failed or cancelled instance leaves no entity. A draft is a view of the
+A failed or cancelled instance leaves no entity, except those an
+[`entity-create` step](#creating-an-entity-mid-run) had already sealed. A draft is a view of the
 instance, not a record: it is absent from the project's entity list and must
 not be used as evidence. To try it, import
 [`examples/entity-demo`](../../examples/entity-demo/README.md).
@@ -79,14 +81,15 @@ and may be left out altogether:
   behaves exactly as before.
 
 `GET` of a process definition lists the fields its version fills in
-`entityFields`.
+`entityFields`, and those its `entity-create` steps fill, by type, in
+`createdEntityFields`.
 
 ## At deployment
 
 | Check | Code |
 | --- | --- |
-| `type`, `mode`, `seal_on` and `mapping` are well formed; every expression compiles | `ABADA-APL-ENTITY-001` |
-| The type exists in the project; every mapped name is a declared top-level field; every required field is mapped or filled by a linked form field; at least one field is filled; no entity field is filled by two different form variables; `${variable}` mapped to a field has a compatible declared type (`metadata.variables`); a type whose key comes `from_start_input` names a declared variable when the process declares any | `ABADA-APL-ENTITY-002` |
+| `type`, `mode`, `seal_on` and `mapping`, and those of `entity-create` steps, are well formed; every expression compiles | `ABADA-APL-ENTITY-001` |
+| The type exists in the project; every mapped name is a declared top-level field; every required field is mapped or filled by a linked form field; at least one field is filled; no entity field is filled by two different form variables; `${variable}` mapped to a field has a compatible declared type (`metadata.variables`); a linked Entity Type exists, and a link is not mapped to the variable of a step that reads or creates another type; a type whose key comes `from_start_input` names a declared variable when the process declares any | `ABADA-APL-ENTITY-002` |
 | A change process listed by the type is not deployed in the project (warning) | `ABADA-APL-ENTITY-003` |
 | The only form field linked to a required entity field can be left blank or hidden, or a task form is linked to another Entity Type and is not copied (warnings) | `ABADA-APL-ENTITY-004` |
 | A form's link does not hold: unknown type or field, incompatible type, looser rule | `ABADA-FORM-002` |
@@ -103,13 +106,14 @@ version; redeploying picks the new type up.
 
 When an instance of that version **completes**, version 1 is sealed in the
 same transaction as the command that completed it. A failed or cancelled
-instance creates nothing; sealing runs once per instance.
+instance seals nothing here; this sealing runs once per instance.
 
 1. Each mapping is evaluated and the values are checked against the pinned
    type: type, `required`, `enum`, `pattern`, lengths, bounds, sub-fields of
    objects (unknown keys refused), list items. Dates become `yyyy-MM-dd`,
    date-times ISO 8601 in UTC, files their reference
-   `{fileId, name, contentType, size, sha256}` (never bytes). Integers must
+   `{fileId, name, contentType, size, sha256}` (never bytes), linked entities
+   [their link](#linking-entities). Integers must
    stay within ±2^53.
 2. The business key is built from the template (`${field}` values, literals,
    `${seq:N}` zero-padded from a per-type counter that a rolled-back seal
@@ -195,7 +199,7 @@ process that does not declare `mode: read`. When the entity cannot be attached
 - id: load_customer
   type: entity-attach
   entity_type: customer_kyc
-  key: ${customer_ref}        # expression giving the business key
+  key: ${customer_ref}        # expression giving the business key, or a link
   mode: read                  # the only mode of this step
   result_variable: customer
   next: route
@@ -209,6 +213,13 @@ Either way the variable receives:
 ```
 
 so later expressions read `${customer.data.risk_level}`.
+
+`key` may also give a [link](#linking-entities) another entity holds, for example
+`${company.data.owner}`. The step then reads the version that link names, not the
+current one. To read the current version, give the text: `${company.data.owner.key}`.
+
+`append_to` names a list variable that receives the entity too, created when it
+does not exist. A loop uses it to gather several entities.
 
 - **The version is pinned.** The instance reads the entity's current version
   and keeps it: a later version changes neither the variable nor the lineage. A
@@ -231,6 +242,102 @@ so later expressions read `${customer.data.risk_level}`.
 
 To try it, use the second process of
 [`examples/entity-demo`](../../examples/entity-demo/README.md).
+
+## Linking entities
+
+A field of type `entity` links another entity of the project: a company and its
+owner. A `list` of them links several. The linked entity may hold links of its
+own, to any depth (licence, company, owners).
+
+```yaml
+fields:
+  - { name: owner,  type: entity, entity_type: person }                    # one
+  - { name: owners, type: list, items: { type: entity, entity_type: person } }  # several
+```
+
+The process maps the field to the variable of an `entity-attach` or
+`entity-create` step (or a list of them), or to a link another entity already
+holds:
+
+```yaml
+mapping:
+  owner: ${new_owner}
+```
+
+What is stored and signed is the link, never a copy of the other entity:
+
+```json
+{ "id": "…", "type": "person", "key": "PER-000001", "version": 1, "chain_sha256": "…" }
+```
+
+- **A link keeps the version it was made with.** When the owner gets a version
+  2, the company still says version 1, as signed. To move the link, change the
+  company. Studio shows that a newer version exists.
+- **The engine checks every link** against what is stored, because a form, a
+  worker or a script can write a variable. It takes the `id` and `version`, reads
+  the rest, and refuses an unknown entity, another type, another project, or a
+  key or hash that disagrees. A list cannot hold the same entity twice.
+- `chain_sha256` ties the link to one exact content. **Verify** checks the entity
+  it is asked about; verify a linked entity on its own.
+- A type may link itself (a person and their guardian). Versions never form a
+  cycle: a linked version is always signed first.
+- Personal data stays in the linked entity, encrypted there. A link carries its
+  business key in clear.
+- A form cannot fill a link: ask for the key, then attach the entity in the next step.
+
+## Creating an entity mid-run
+
+`metadata.entity` seals one entity when the process ends. An `entity-create`
+step seals one as soon as it is reached, so that a later step, or the entity of
+the process, can link it:
+
+```yaml
+- id: create_owner
+  type: entity-create
+  entity_type: person
+  mapping:                      # like metadata.entity: form-linked fields need no line
+    full_name: ${owner_name}
+  result_variable: new_owner    # { id, type, key, version, data }, without pii fields
+  append_to: owners             # optional: also add it to this list variable
+  next: review
+```
+
+- Version 1 is checked, numbered, encrypted, chained and signed as in
+  [Sealing](#sealing), in the transaction that runs the step.
+- In the signed `system` object, `activity_id` names the step; there is no
+  `ended_at`, since the instance goes on.
+- A step reached again, in a loop, creates another entity.
+- When the values break the type or the key exists, nothing is written and the token
+  stops with the incident `ENTITY_NOT_CREATED`. Correct the variables, then
+  retry. The message does not quote `pii` values.
+- **The entity is final once signed.** It stays if the instance is cancelled
+  or fails later, or if the change that was to link it is refused.
+- **Replay** of an instance (Insight) hands each step what the original created
+  and writes nothing.
+
+### Example: a company changes owner
+
+The process runs in `change` mode on the company. It creates the new owner,
+then proposes the list without the one who leaves and with the one who arrives:
+
+```yaml
+metadata:
+  entity:
+    type: company
+    mode: change
+    result_variable: company
+    mapping:
+      owners: ${company.data.owners.filter(owner, owner.key != leaving_owner) + [new_owner]}
+    reason: ${reason}
+    approved_by:
+      - { node: review, accept: approve }
+```
+
+The approver sees which owner is added and which is removed. The company's next
+version links the new owner, and its version 1 still links the old one.
+
+To try it, import
+[`examples/entity-links-demo`](../../examples/entity-links-demo/README.md).
 
 ## Changing an entity
 
@@ -389,6 +496,7 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 - `attached` lists what the instance read, oldest first, in every state.
   `version` is what it read, `headVersion` the entity's version today;
   `activityId` is null when the instance started on the entity.
+- `created` lists what the instance's `entity-create` steps sealed, in the same shape.
 - A field is `READY`, `WAITING` (no value yet; `problem` says why when the
   expression could not be evaluated) or `INVALID` (the Entity Type refuses the
   value, with the same check as the seal: completing now would fail).
@@ -413,9 +521,14 @@ Once the instance completes, the same tab shows the sealed entity.
 Entities the instance read are listed in the same tab under **Attached, read
 only**: key, type, the version read, the step that read it (or that the
 instance started on it), and a line when a newer version exists. **Show data**
-opens that version.
+opens that version. Entities its steps created are under **Created on the way**.
 
-In the Designer, **Attach entity** is in the *Work* group of the palette.
+A link shows the key, type and version of the entity it names. Open it in place
+to read that version, and the links it holds in turn. A line says when the
+linked entity has a newer version. When a list of links changes, the approver
+sees each entity as **Added**, **Removed**, **Updated** or **Unchanged**.
+
+In the Designer, **Attach entity** and **Create entity** are in the *Work* group of the palette.
 Starting a process that declares `mode: read` asks for the entity, with the
 keys of that type as suggestions.
 
@@ -441,8 +554,9 @@ instance shows the same request.
 - Per-field provenance names the mapping expression and the instance; the
   node and the actor kind that wrote each variable need variable-writer
   tracking in the engine.
-- The `entity-seal` node. `read` is the only mode of `entity-attach`: a change is
-  made on the entity the process starts on.
+- `read` is the only mode of `entity-attach`: a change is made on the entity the
+  process starts on.
+- Listing the entities that link a given one.
 - Archiving an entity, and changing its business key.
 - A called process (`call-process`, `for-each`, `delegates`) cannot start on an
   entity: pass the key as an input and attach it inside.

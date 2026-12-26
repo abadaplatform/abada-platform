@@ -80,14 +80,15 @@ retention: { years: 10, legal_hold: allowed }
 | Property | Meaning |
 | --- | --- |
 | `name` | `^[a-z][a-z0-9_]{0,63}$`, unique among its siblings. |
-| `type` | `string`, `number`, `integer`, `boolean`, `date`, `datetime`, `enum`, `object`, `list`, `file`. |
+| `type` | `string`, `number`, `integer`, `boolean`, `date`, `datetime`, `enum`, `object`, `list`, `file`, `entity`. |
 | `required` | Default false. |
 | `classification` | `public` (default), `sensitive` or `pii`. |
 | `enum` | Allowed values; required for `enum`, allowed on `string`. |
 | `pattern`, `min_length`, `max_length` | `string` only; `pattern` must compile. |
 | `minimum`, `maximum` | `number` and `integer` only. |
 | `fields` | Sub-fields of an `object`. |
-| `items` | Item type of a `list` (required): `type`, and `enum` or `fields`; lists of lists are not supported. |
+| `entity_type` | Key of the Entity Type an `entity` field links to; required for `entity`, not allowed elsewhere. It may be the type itself. It must exist when a process that fills the field is deployed. See [Linking entities](business-entities.md#linking-entities). |
+| `items` | Item type of a `list` (required): `type`, and `enum`, `fields` or `entity_type`; lists of lists are not supported. |
 | `label`, `description` | Free text for editors. |
 
 ### Business-key template

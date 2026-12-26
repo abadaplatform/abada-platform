@@ -134,7 +134,7 @@ public class EntityChangeService {
 
     /** The type version a request follows. */
     private record Policy(EntityTypeDocument type, String typeSha, JsonNode fields,
-            EntityTypeDocument.ChangeProcess process) {
+            EntityTypeDocument.ChangeProcess process, EntityLinks.Resolver links) {
         int needed(Collection<String> changed) {
             return type.approvalsNeeded(process, changed);
         }
@@ -160,6 +160,7 @@ public class EntityChangeService {
     private final EntityReader entities;
     private final EntityVersionWriter versions;
     private final PiiCipher pii;
+    private final EntityLinks links;
     private final PersistenceService persistence;
     private final OutboxService outbox;
     private final ActivityHistoryService history;
@@ -167,7 +168,8 @@ public class EntityChangeService {
 
     public EntityChangeService(EntityBindingService bindings, EntitySealService seals, EntityReader entities,
             EntityVersionWriter versions, PiiCipher pii, PersistenceService persistence, OutboxService outbox,
-            ActivityHistoryService history, JdbcTemplate jdbc) {
+            ActivityHistoryService history, JdbcTemplate jdbc, EntityLinks links) {
+        this.links = links;
         this.bindings = bindings;
         this.seals = seals;
         this.entities = entities;
@@ -418,8 +420,8 @@ public class EntityChangeService {
     /** The value as the entity would hold it, or as given when the type refuses it. */
     private static JsonNode normalised(Policy policy, String name, Object value) {
         try {
-            return EntityDataValidator.data(JSON.createArrayNode().add(declared(policy, name)), Map.of(name, value))
-                    .path(name);
+            return EntityDataValidator.data(JSON.createArrayNode().add(declared(policy, name)), Map.of(name, value),
+                    policy.links()).path(name);
         } catch (EntityDataValidator.Invalid invalid) {
             return JSON.valueToTree(value);
         }
@@ -435,7 +437,7 @@ public class EntityChangeService {
             JsonNode value = next.get(name);
             Map<String, Object> single = value == null ? Map.of() : Map.of(name, plain(value));
             try {
-                EntityDataValidator.data(JSON.createArrayNode().add(field), single);
+                EntityDataValidator.data(JSON.createArrayNode().add(field), single, policy.links());
             } catch (EntityDataValidator.Invalid invalid) {
                 String message = value == null ? "is required" : policy.pii(name) ? "does not match the Entity Type"
                         : String.join("; ", invalid.problems()).replace(name + ": ", "");
@@ -807,7 +809,7 @@ public class EntityChangeService {
         }
         return new Policy(pinned.document(), pinned.schemaSha256(),
                 seals.typeTree(projectId, typeKey, typeVersion).path("fields"),
-                Objects.requireNonNull(pinned.document().changeProcess(processKey)));
+                Objects.requireNonNull(pinned.document().changeProcess(processKey)), links.in(projectId));
     }
 
     private EntityBindingService.Binding binding(ProcessInstance instance) {
