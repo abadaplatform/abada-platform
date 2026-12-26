@@ -15,6 +15,9 @@ permissions:
 jobs:
   images:
     runs-on: ubuntu-latest
+    # A multi-arch build normally takes under 10 minutes. Without a limit a stalled
+    # build holds the runner for GitHub's 6-hour default before it fails.
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.tags.outputs.version }}
     env:
