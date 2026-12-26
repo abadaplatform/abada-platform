@@ -197,7 +197,8 @@ export const InstanceDetailView: React.FC<InstanceDetailViewProps> = ({
                 <VariablesPanel variables={data.variables} visibleFacts={playback.frame?.history} lag={playback.lag}
                   onJumpToNow={playback.jumpToNow} resetKey={instanceId} projectId={projectId} />
               )}
-              {drawerTab === 'entity' && <InstanceEntityPanel projectId={projectId} entity={data.entity} error={data.entityError} />}
+              {drawerTab === 'entity' && <InstanceEntityPanel projectId={projectId} entity={data.entity} error={data.entityError}
+                nodes={workflow?.nodes} ended={isTerminal} />}
               {drawerTab === 'lineage' && <LineagePanel projectId={projectId} instanceId={instanceId} onOpenInstance={onOpenInstance} embedded />}
               {drawerTab === 'versions' && (
                 <VersionsPanel projectId={projectId} processKeys={[instance.processDefinitionId]} canRollBack={canRollBack}

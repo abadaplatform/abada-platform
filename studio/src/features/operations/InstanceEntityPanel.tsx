@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AttachedEntityDTO, InstanceEntityDTO, DraftEntityFieldDTO } from '@/api/engine';
+import { WorkflowNode } from '@/types';
 import { EntityChangeCard } from './EntityChangeCard';
 import { EntityDetail } from './EntityDetail';
 import { EntityLinksProvider } from './EntityLink';
@@ -67,6 +68,17 @@ const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO;
   );
 };
 
+/** The steps of the process that create or read an entity and that the instance has not run yet. */
+const stepsAhead = (nodes: WorkflowNode[], entity: InstanceEntityDTO) => {
+  const done = new Set([...(entity.created ?? []), ...entity.attached].map((made) => made.activityId));
+  return nodes.flatMap((node) => {
+    if (done.has(node.id)) return [];
+    if (node.entityCreateConfig) return [{ id: node.id, title: node.title, typeKey: node.entityCreateConfig.entityType, creates: true }];
+    if (node.entityAttachConfig) return [{ id: node.id, title: node.title, typeKey: node.entityAttachConfig.entityType, creates: false }];
+    return [];
+  });
+};
+
 /**
  * The Business Entities of the instance on screen: the one it creates (a draft
  * while the process runs, then sealed), the one it changes, and the ones it only
@@ -77,16 +89,22 @@ export const InstanceEntityPanel: React.FC<{
   entity: InstanceEntityDTO | null;
   error?: string | null;
   className?: string;
-}> = ({ projectId, entity, error, className = '' }) => {
+  /** The steps of the instance's own process version, to announce the entities still to come. */
+  nodes?: WorkflowNode[];
+  /** The instance has ended: the steps it did not run will not run. */
+  ended?: boolean;
+}> = ({ projectId, entity, error, className = '', nodes = [], ended = false }) => {
   if (!projectId) return null;
   if (!entity) {
     return <p className={`text-xs ${error ? 'text-desert-rose' : 'text-sand'} ${className}`}>{error ?? 'Loading…'}</p>;
   }
   const created = entity.created ?? [];
+  const ahead = stepsAhead(nodes, entity);
+  const nothing = entity.attached.length + created.length + ahead.length === 0;
   return (
     <EntityLinksProvider projectId={projectId}>
     <div className={`flex flex-col gap-4 ${className}`}>
-      {(entity.state !== 'NONE' || entity.attached.length + created.length === 0) && <CreatedEntity projectId={projectId} entity={entity} />}
+      {(entity.state !== 'NONE' || nothing) && <CreatedEntity projectId={projectId} entity={entity} />}
       {entity.change && (
         <section aria-label="Entity change">
           <EntityChangeCard change={entity.change} />
@@ -97,6 +115,22 @@ export const InstanceEntityPanel: React.FC<{
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">Created on the way</h3>
           <ul className="mt-2 flex flex-col gap-2">
             {created.map((made) => <AttachedEntity key={made.entityId} projectId={projectId} attached={made} created />)}
+          </ul>
+        </section>
+      )}
+      {ahead.length > 0 && (
+        <section aria-label="Entity steps not reached">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">{ended ? 'Steps not reached' : 'Steps to come'}</h3>
+          <p className="mt-1 text-[11px] text-sand">
+            {ended ? 'The instance ended without running these steps.' : 'If the instance reaches these steps, their entities show here.'}
+          </p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {ahead.map((step) => (
+              <li key={step.id} className="rounded-panel border border-dashed border-hairline p-3 text-[11px] text-sand">
+                {step.creates ? 'Creates' : 'Reads'} <span className="font-mono text-linen">{step.typeKey}</span> at
+                step <span className="text-linen">{step.title}</span>
+              </li>
+            ))}
           </ul>
         </section>
       )}

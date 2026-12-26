@@ -522,6 +522,8 @@ Entities the instance read are listed in the same tab under **Attached, read
 only**: key, type, the version read, the step that read it (or that the
 instance started on it), and a line when a newer version exists. **Show data**
 opens that version. Entities its steps created are under **Created on the way**.
+Steps that create or read an entity and have not run yet are under **Steps to
+come**, or **Steps not reached** once the instance has ended.
 
 A link shows the key, type and version of the entity it names. Open it in place
 to read that version, and the links it holds in turn. A line says when the
