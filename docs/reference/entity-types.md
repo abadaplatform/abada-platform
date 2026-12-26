@@ -122,7 +122,8 @@ already used by another Entity Type of the project is an error;
 
 ## Graphical editor in Studio
 
-In the **Project** panel, **New entity type** on `resources/` designs a type
+In the **Project** panel, **New resource** (**+**) on `resources/`, then
+**Entity type**, designs a type
 without writing YAML, and opening a `*.entity.yaml` file edits it. **Design**,
 **Split** (both side by side, the default on a wide screen), **Code** and
 **Preview** (a sample sealed entity) show one document:
