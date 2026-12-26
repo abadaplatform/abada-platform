@@ -49,13 +49,16 @@ public record FormSchema(String title, List<Field> fields, Map<String, Field> by
     /**
      * One field. {@code min}/{@code max} are numbers for number/currency,
      * selection counts for multiselect/checkbox-group, and ISO strings for
-     * date/datetime (kept as text, compared after parsing).
+     * date/datetime (kept as text, compared after parsing). {@code entityField}
+     * is the Entity Type field it fills; {@code entityPattern} (found anywhere in
+     * the value, as the entity checks it) and {@code integer} are the rules
+     * {@link FormEntityLink} adds from that field at deployment.
      */
     public record Field(String id, String type, String label, boolean required, List<String> options,
             BigDecimal minNumber, BigDecimal maxNumber, String minText, String maxText,
             Integer minLength, Integer maxLength, com.google.re2j.Pattern pattern, String currency,
             VisibilityExpression visibleWhen, String variable, List<String> accept, boolean multipleFiles,
-            Long maxSize) {
+            Long maxSize, String entityField, com.google.re2j.Pattern entityPattern, boolean integer) {
 
         public boolean input() {
             return !NON_INPUT.contains(type);
@@ -239,9 +242,13 @@ public record FormSchema(String title, List<Field> fields, Map<String, Field> by
                 if (node.has(name)) problems.add(where + ": '" + name + "' only applies to file fields");
             }
         }
+        com.google.re2j.Pattern entityPattern = node.hasNonNull("entityPattern") && TEXT.contains(type)
+                ? compilePattern(node.path("entityPattern").asText(), where, problems) : null;
+        boolean integer = type.equals("number") && node.path("integer").asBoolean(false);
         String label = node.path("label").asText(id);
         return new Field(id, type, label, required, options, minNumber, maxNumber, minText, maxText,
-                minLength, maxLength, pattern, currency, visibleWhen, variable, accept, multipleFiles, maxSize);
+                minLength, maxLength, pattern, currency, visibleWhen, variable, accept, multipleFiles, maxSize,
+                node.path("entityField").asText(null), entityPattern, integer);
     }
 
     /** {@code accept}: extensions ({@code .pdf}) and content types ({@code application/pdf}, {@code image/*}). */
@@ -335,6 +342,11 @@ public record FormSchema(String title, List<Field> fields, Map<String, Field> by
         Comparable a = parseTemporal(type, left);
         Comparable b = parseTemporal(type, right);
         return a.compareTo(b);
+    }
+
+    /** True when a browser and the engine read the pattern the same way. */
+    static boolean portablePattern(String source) {
+        return compilePattern(source, "", new ArrayList<>()) != null;
     }
 
     /**

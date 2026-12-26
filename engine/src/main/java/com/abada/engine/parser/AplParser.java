@@ -834,7 +834,8 @@ public final class AplParser {
      * {@code metadata.entity}: {@code type} (an Entity Type key of the project),
      * {@code mode} ({@code create}; {@code read} and {@code change} arrive with
      * B3 and B4), {@code seal_on} ({@code end}) and {@code mapping} (entity
-     * field to expression). Checks against the type itself happen at deployment.
+     * field to expression, not needed for fields a linked task form fills).
+     * Checks against the type itself happen at deployment.
      */
     private static com.abada.engine.core.model.EntityBindingMeta parseEntityBinding(JsonNode node,
             List<BpmnValidationIssue> errors) {
@@ -864,7 +865,9 @@ public final class AplParser {
         }
         Map<String, String> mapping = new LinkedHashMap<>();
         JsonNode rawMapping = node.path("mapping");
-        if (!rawMapping.isObject() || rawMapping.isEmpty()) {
+        if (rawMapping.isMissingNode()) {
+            // Task forms linked to the type may fill every field; the deployment checks that something does.
+        } else if (!rawMapping.isObject() || rawMapping.isEmpty()) {
             errors.add(entityIssue(at + "/mapping", "metadata.entity.mapping must map at least one entity field"
                     + " to an expression"));
         } else {

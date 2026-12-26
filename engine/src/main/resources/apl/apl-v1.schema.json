@@ -50,10 +50,7 @@
         "entity": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type",
-            "mapping"
-          ],
+          "required": ["type"],
           "description": "Business Entity this process creates (ADR-004). The entity is sealed as version 1 when the instance completes; only mapped fields enter it.",
           "properties": {
             "type": {
@@ -85,7 +82,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "Entity field name to an expression over the instance variables, e.g. ${applicant.name}."
+              "description": "Entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link."
             }
           }
         }

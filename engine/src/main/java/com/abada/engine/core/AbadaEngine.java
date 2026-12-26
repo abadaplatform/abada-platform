@@ -283,15 +283,16 @@ public class AbadaEngine {
             }
             // A process that creates Business Entities pins its Entity Type version now (ADR-004, B2).
             com.abada.engine.entity.EntityBindingService.Resolution entity = entityBindings.resolve(projectId,
-                    definition, source, IdentityContext.get().map(Identity::username).orElse(null));
+                    definition, source, IdentityContext.get().map(Identity::username).orElse(null), forms.links());
             if (!entity.ok()) {
                 List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> issues = new ArrayList<>(entity.errors());
                 issues.addAll(parseResult.report().issues());
                 throw new com.abada.engine.bpmn.compatibility.BpmnValidationException(issues);
             }
-            if (!entity.warnings().isEmpty()) {
+            if (!forms.warnings().isEmpty() || !entity.warnings().isEmpty()) {
                 List<com.abada.engine.bpmn.compatibility.BpmnValidationIssue> issues =
                         new ArrayList<>(parseResult.report().issues());
+                issues.addAll(forms.warnings());
                 issues.addAll(entity.warnings());
                 parseResult = new BpmnParseResult(definition, new com.abada.engine.bpmn.compatibility.CompatibilityReport(
                         parseResult.report().detectedProfiles(), parseResult.report().mappings(), issues),

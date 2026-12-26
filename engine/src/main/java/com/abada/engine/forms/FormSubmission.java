@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
  *       required: a submitted value, or the variable's current value. A
  *       required yes/no field must be {@code true}.</li>
  *   <li>Every submitted value is checked against its type and rules.</li>
+ *   <li>A field linked to an Entity Type also follows the entity field's rules, and
+ *       clearing its text writes {@code null}: there is nothing to record.</li>
  *   <li>Display and help-text fields hold no value; submitting one is refused.</li>
  *   <li>Variables the form does not declare pass through unchanged.</li>
  * </ul>
@@ -84,6 +86,8 @@ public final class FormSubmission {
             Object value = given.containsKey(id) ? given.get(id) : merged.get(id);
             if (empty(value) || (field.type().equals("boolean") && field.required() && !Boolean.TRUE.equals(value))) {
                 if (field.required()) violations.add(new Violation(id, "required"));
+                // A cleared text is nothing to record in the entity, not a value its rules would refuse.
+                if (field.entityField() != null && "".equals(given.get(id))) accepted.put(id, null);
                 if (empty(value)) continue;
             }
             if (!given.containsKey(id)) continue;
@@ -117,6 +121,7 @@ public final class FormSubmission {
                 if (field.minLength() != null && length < field.minLength()) return "minLength";
                 if (field.maxLength() != null && length > field.maxLength()) return "maxLength";
                 if (field.pattern() != null && !field.pattern().matches(text)) return "pattern";
+                if (field.entityPattern() != null && !field.entityPattern().matcher(text).find()) return "pattern";
                 return null;
             }
             case "number", "currency" -> {
@@ -126,6 +131,7 @@ public final class FormSubmission {
                 BigDecimal decimal = new BigDecimal(number.toString());
                 if (field.minNumber() != null && decimal.compareTo(field.minNumber()) < 0) return "min";
                 if (field.maxNumber() != null && decimal.compareTo(field.maxNumber()) > 0) return "max";
+                if (field.integer() && decimal.stripTrailingZeros().scale() > 0) return "integer";
                 if (field.type().equals("currency") && field.currency() != null) {
                     int scale = Math.max(0, Currency.getInstance(field.currency()).getDefaultFractionDigits());
                     if (decimal.stripTrailingZeros().scale() > scale) return "decimals";
