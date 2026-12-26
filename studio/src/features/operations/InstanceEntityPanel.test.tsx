@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftEntityFieldDTO, InstanceEntityDTO } from '@/api/engine';
+import type { WorkflowNode } from '@/types';
 import { buttons, click, render } from '@/test/render';
 import { entityChange } from '@/test/entityChange';
 import { InstanceEntityPanel } from './InstanceEntityPanel';
@@ -87,6 +88,34 @@ describe('entity of an instance', () => {
       .toContain('No customer_file entity was created');
     expect(render(<InstanceEntityPanel projectId="p" entity={null} error="Engine unreachable" />).textContent)
       .toContain('Engine unreachable');
+  });
+
+  it('announces the entity steps still to come, until the instance runs them', () => {
+    const step = { description: '', x: 0, y: 0, connections: [] };
+    const nodes = [
+      { ...step, id: 'load', type: 'entity-attach', title: 'Load the file', entityAttachConfig: { entityType: 'customer_file', key: '${ref}', resultVariable: 'file' } },
+      { ...step, id: 'make_owner', type: 'entity-create', title: 'Sign the owner', entityCreateConfig: { entityType: 'person', resultVariable: 'owner' } },
+      { ...step, id: 'make_company', type: 'entity-create', title: 'Sign the company', entityCreateConfig: { entityType: 'company', resultVariable: 'company' } },
+    ] as unknown as WorkflowNode[];
+    const ahead = (container: Element) =>
+      [...container.querySelectorAll('[aria-label="Entity steps not reached"] li')].map((item) => item.textContent);
+    const none = entity({ state: 'NONE', typeKey: null });
+
+    const waiting = render(<InstanceEntityPanel projectId="p" entity={none} nodes={nodes} />);
+    expect(waiting.textContent).not.toContain('does not create or read an entity');
+    expect(waiting.textContent).toContain('Steps to come');
+    expect(ahead(waiting)).toEqual(['Reads customer_file at step Load the file',
+      'Creates person at step Sign the owner', 'Creates company at step Sign the company']);
+
+    const made = { entityId: 'e1', typeKey: 'person', businessKey: 'PER-000001', version: 1, headVersion: 1,
+      activityId: 'make_owner', attachedAt: '2026-12-26T10:00:00Z' };
+    const halfway = render(<InstanceEntityPanel projectId="p" entity={{ ...none, created: [made] }} nodes={nodes} />);
+    expect(halfway.textContent).toContain('Created on the way');
+    expect(ahead(halfway)).toHaveLength(2);
+
+    const refused = render(<InstanceEntityPanel projectId="p" entity={none} nodes={nodes} ended />);
+    expect(refused.textContent).toContain('Steps not reached');
+    expect(refused.textContent).toContain('ended without running these steps');
   });
 
   it('shows what the instance read, at the version it read, and that a newer one exists', async () => {

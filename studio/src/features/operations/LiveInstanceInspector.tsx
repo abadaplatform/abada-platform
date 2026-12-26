@@ -311,7 +311,8 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
         {tab === 'variables' && <VariablesPanel variables={variables} resetKey={instanceId} className="p-4" projectId={projectId} />}
 
         {tab === 'entity' && (
-          <InstanceEntityPanel projectId={projectId} entity={entity} error={entityError} className="p-4" />
+          <InstanceEntityPanel projectId={projectId} entity={entity} error={entityError} className="p-4"
+            nodes={workflow.nodes} ended={['COMPLETED', 'FAILED', 'CANCELLED'].includes(statusOf(instance))} />
         )}
 
         {tab === 'audit' && <AuditTimeline history={history} />}
