@@ -32,7 +32,9 @@ public class IncidentEntity {
          * An entity-attach step could not read its Business Entity (no such key,
          * erased, or failed integrity check). Retrying reads it again.
          */
-        ENTITY_NOT_ATTACHED
+        ENTITY_NOT_ATTACHED,
+        /** An {@code entity-create} step could not seal its entity; nothing was written. */
+        ENTITY_NOT_CREATED
     }
 
     @Id

@@ -110,7 +110,8 @@ public final class AplParser {
     public static final Set<String> SUPPORTED_TYPES = Set.of(
              "webhook", "end", "agent", "engine-task", "decision-table", "script",
              "approval-gate", "condition", "inclusive", "parallel", "event-gateway",
-             "message-catch", "timer", "signal", "human-input", "call-process", "for-each", "entity-attach");
+             "message-catch", "timer", "signal", "human-input", "call-process", "for-each", "entity-attach",
+             "entity-create");
 
     /** The task name column. */
     private static final int MAX_STEP_NAME_LENGTH = 255;
@@ -336,6 +337,7 @@ public final class AplParser {
         Map<String, ScriptTaskMeta> scriptTasks = new LinkedHashMap<>();
         Map<String, DecisionTableMeta> decisionTables = new LinkedHashMap<>();
         Map<String, com.abada.engine.core.model.EntityAttachMeta> entityAttaches = new LinkedHashMap<>();
+        Map<String, com.abada.engine.core.model.EntityCreateMeta> entityCreates = new LinkedHashMap<>();
         Map<String, EventMeta> events = new LinkedHashMap<>();
         Map<String, GatewayMeta> gateways = new LinkedHashMap<>();
         Map<String, Object> endEvents = new LinkedHashMap<>();
@@ -397,6 +399,7 @@ public final class AplParser {
                         scriptTasks.put(nodeId, new ScriptTaskMeta(nodeId, nodeName, format, script));
                     }
                     case "entity-attach" -> entityAttaches.put(nodeId, parseEntityAttach(node, nodeId, nodeName));
+                    case "entity-create" -> entityCreates.put(nodeId, parseEntityCreate(node, nodeId, nodeName));
                     case "approval-gate" -> {
                         JsonNode assignees = node.path("assignees");
                         if (!assignees.isArray() || assignees.isEmpty()) {
@@ -739,7 +742,8 @@ public final class AplParser {
                 .withEvidenceOverrides(evidenceOverrides).withAgentRoutes(agentRoutes)
                 .withDelegations(delegations).withReviews(reviews)
                 .withSensitiveVariables(AplVariables.sensitiveNames(root))
-                .withEntityBinding(entityBinding).withEntityAttaches(entityAttaches);
+                .withEntityBinding(entityBinding).withEntityAttaches(entityAttaches)
+                .withEntityCreates(entityCreates);
         if (enforceDeploymentPolicy) {
             // Every cycle must be bounded. Checked on deployment only, like the
             // execution policy, so reloading stored definitions never changes.
@@ -1032,7 +1036,64 @@ public final class AplParser {
             throw validation("result_variable", "entity-attach node '" + nodeId
                     + "' requires 'result_variable', the variable that receives the entity");
         }
-        return new com.abada.engine.core.model.EntityAttachMeta(nodeId, nodeName, type, key, variable);
+        return new com.abada.engine.core.model.EntityAttachMeta(nodeId, nodeName, type, key, variable,
+                appendTo(node, "entity-attach node '" + nodeId + "'", variable));
+    }
+
+    /**
+     * An {@code entity-create} node: {@code entity_type}, {@code mapping} (not needed for
+     * fields a linked task form fills) and {@code result_variable}.
+     */
+    private static com.abada.engine.core.model.EntityCreateMeta parseEntityCreate(JsonNode node, String nodeId,
+            String nodeName) {
+        String owner = "entity-create node '" + nodeId + "'";
+        String type = node.path("entity_type").asText("");
+        if (!PROCESS_KEY.matcher(type).matches()) {
+            throw validation("entity_type", owner + " requires 'entity_type', an Entity Type key of this project");
+        }
+        JsonNode raw = node.path("mapping");
+        if (!raw.isMissingNode() && (!raw.isObject() || raw.isEmpty())) {
+            throw validation("mapping", owner + " mapping must map at least one entity field to an expression, or be"
+                    + " left out");
+        }
+        Map<String, String> mapping = new LinkedHashMap<>();
+        for (var entry : raw.properties()) {
+            String field = entry.getKey();
+            String at = "mapping/" + field;
+            if (!ENTITY_FIELD.matcher(field).matches()) {
+                throw validation(at, owner + ": '" + field + "' is not an entity field name");
+            }
+            if (!entry.getValue().isTextual() || entry.getValue().asText().isBlank()) {
+                throw validation(at, owner + ": field '" + field + "' must map to an expression such as"
+                        + " ${owner_name}");
+            }
+            String expression = entry.getValue().asText();
+            try {
+                com.abada.engine.expression.WorkflowExpressions.compile(expression);
+            } catch (com.abada.engine.expression.ExpressionCompileException exception) {
+                throw validation(at, owner + ": field '" + field + "' is not a valid expression: "
+                        + exception.getMessage());
+            }
+            mapping.put(field, expression);
+        }
+        String variable = node.path("result_variable").asText("");
+        if (!VARIABLE.matcher(variable).matches()) {
+            throw validation("result_variable", owner
+                    + " requires 'result_variable', the variable that receives the entity");
+        }
+        return new com.abada.engine.core.model.EntityCreateMeta(nodeId, nodeName, type, mapping, variable,
+                appendTo(node, owner, variable));
+    }
+
+    /** The optional list variable an entity step also adds its entity to, so a loop can gather several. */
+    private static String appendTo(JsonNode node, String owner, String resultVariable) {
+        if (!node.has("append_to")) return null;
+        String list = node.path("append_to").asText("");
+        if (!VARIABLE.matcher(list).matches() || list.equals(resultVariable)) {
+            throw validation("append_to", owner + " append_to must name a list variable other than its"
+                    + " result_variable");
+        }
+        return list;
     }
 
     private static BpmnValidationIssue entityIssue(String path, String message) {

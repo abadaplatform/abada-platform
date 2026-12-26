@@ -227,6 +227,8 @@ export interface ProcessDefinitionDTO {
   validationIssues?: AplValidationIssue[];
   /** The Business Entity fields this version fills, by its mapping or by linked task forms. */
   entityFields?: string[];
+  /** The fields its `entity-create` steps fill, by Entity Type. */
+  createdEntityFields?: Record<string, string[]>;
 }
 
 export interface EngineInfoResponse {
@@ -252,7 +254,7 @@ export interface EngineInfoResponse {
 
 /** What stopped a token: failed work, an exhausted loop, or a message with no correlation key. */
 export type IncidentKind = 'WORK_FAILED' | 'LOOP_EXHAUSTED' | 'MISSING_CORRELATION_KEY' | 'TOOL_OUTCOME_UNKNOWN'
-  | 'ENTITY_NOT_ATTACHED';
+  | 'ENTITY_NOT_ATTACHED' | 'ENTITY_NOT_CREATED';
 
 /** An operator-visible runtime incident (`GET /v1/projects/{projectId}/incidents`). */
 /** A Business Entity of a project (ADR-004): created by sealing processes, changed only by approved change requests. */
@@ -402,6 +404,8 @@ export interface InstanceEntityDTO {
   fields: DraftEntityFieldDTO[];
   /** The entities the instance read, oldest first, each pinned to the version it read. */
   attached: AttachedEntityDTO[];
+  /** The entities its `entity-create` steps signed, oldest first; the process goes on after each. */
+  created?: AttachedEntityDTO[];
   /** The change this instance proposes to an existing entity; null for other processes. */
   change?: EntityChangeDTO | null;
 }
@@ -706,6 +710,11 @@ export class EngineAPI {
     );
     if (!res.ok) throw await apiError(res);
     return res.json();
+  }
+
+  /** One entity as it stands today. */
+  static getEntity(projectId: string, entityId: string): Promise<EntitySummaryDTO> {
+    return this.getJson(`/projects/${projectId}/entities/${encodeURIComponent(entityId)}`);
   }
 
   /** One sealed version of an entity; pii values come decrypted only for operators, maintainers and owners. */

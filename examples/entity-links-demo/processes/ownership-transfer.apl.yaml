@@ -1,0 +1,56 @@
+version: abada.io/v1
+
+metadata:
+  key: ownership_transfer_demo
+  name: Ownership transfer demo
+  description: Creates the new owner, then links them to the company once someone else approves
+  variables:
+    - { name: leaving_owner, type: string }
+    - { name: full_name, type: string, sensitive: true }
+    - { name: nationality, type: string }
+    - { name: reason, type: string }
+  entity:
+    type: company
+    mode: change
+    result_variable: company
+    mapping:
+      # Everyone but the owner who leaves, at the version already linked, and the new one.
+      owners: ${company.data.owners.filter(owner, owner.key != leaving_owner) + [new_owner]}
+    reason: ${reason}
+    approved_by:
+      - { node: review, accept: approve }
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: Transfer asked
+      next: describe
+
+    - id: describe
+      type: human-input
+      name: Describe the transfer
+      assignees: [abada-task-user]
+      formKey: ownership-transfer
+      next: create_owner
+
+    - id: create_owner
+      type: entity-create
+      name: Create the new owner
+      entity_type: person
+      result_variable: new_owner
+      next: review
+
+    - id: review
+      type: human-input
+      name: Approve the transfer
+      description: Check who leaves and who arrives, then approve or reject
+      assignees: [abada-task-user]
+      outcomes:
+        approve: { next: done }
+        reject: { next: done, comment: required }
+
+    - id: done
+      type: end
+      name: Transfer closed

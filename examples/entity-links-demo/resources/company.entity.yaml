@@ -1,0 +1,19 @@
+version: abada.io/v1
+kind: EntityType
+metadata:
+  key: company
+  name: Company
+business_key:
+  template: "CO-${seq:6}"
+fields:
+  - { name: name,       type: string, required: true, min_length: 2 }
+  - { name: legal_form, type: enum, enum: [sole_trader, partnership, limited_company], required: true }
+  # Several links. A company keeps the version of each owner that was signed when it was linked.
+  - { name: owners,     type: list, required: true, items: { type: entity, entity_type: person } }
+change:
+  defaults:
+    approvals: { min: 1, four_eyes: true }
+  processes:
+    - key: ownership_transfer_demo
+      description: An owner leaves and a new one takes the place
+      fields: [owners]

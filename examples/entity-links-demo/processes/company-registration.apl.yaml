@@ -1,0 +1,62 @@
+version: abada.io/v1
+
+metadata:
+  key: company_registration_demo
+  name: Company registration demo
+  description: Creates and signs each owner on the way, then the company that links them
+  variables:
+    - { name: company_name, type: string }
+    - { name: legal_form, type: string }
+    - { name: full_name, type: string, sensitive: true }
+    - { name: nationality, type: string }
+    - { name: another_owner, type: boolean }
+    - { name: owners, type: list }
+  entity:
+    type: company
+    mode: create
+    # The form company fills the name and the legal form.
+    mapping:
+      owners: ${owners}
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: New company
+      next: describe
+
+    - id: describe
+      type: human-input
+      name: Describe the company
+      assignees: [abada-task-user]
+      formKey: company
+      next: enter_owner
+
+    - id: enter_owner
+      type: human-input
+      name: Enter an owner
+      assignees: [abada-task-user]
+      formKey: owner
+      loop: { max_iterations: 20 }
+      next: create_owner
+
+    # Signs the person now, and adds them to the list the company links at the end.
+    - id: create_owner
+      type: entity-create
+      name: Create the owner
+      entity_type: person
+      result_variable: owner
+      append_to: owners
+      next: more
+
+    - id: more
+      type: condition
+      name: Another owner?
+      rules:
+        - { if: "${another_owner == true}", then: enter_owner }
+        - { else: done }
+
+    - id: done
+      type: end
+      name: Company signed

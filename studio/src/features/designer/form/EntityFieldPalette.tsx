@@ -47,7 +47,9 @@ export const EntityFieldPalette: React.FC<EntityFieldPaletteProps> = ({ types, f
             return (
               <li key={field.name}>
                 <button type="button" draggable={possible && !filledBy} aria-disabled={!possible}
-                  title={!possible ? `No form field can hold a ${field.type === 'list' ? 'list of this kind' : field.type}; fill it from the process`
+                  title={!possible ? field.type === 'entity' || field.items?.type === 'entity'
+                    ? 'Links to another entity: map it to the variable of a step that attaches or creates one'
+                    : `No form field can hold a ${field.type === 'list' ? 'list of this kind' : field.type}; fill it from the process`
                     : filledBy ? `Filled by '${filledBy.label || filledBy.id}'` : `Add ${label}`}
                   onClick={() => (filledBy ? onSelect(filledBy.id) : possible && onAdd(field.name))}
                   onDragStart={(event) => {

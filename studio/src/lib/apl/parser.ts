@@ -294,6 +294,16 @@ export function aplToWorkflow(apl: APLDocument): WorkflowFile {
           key: aplNode.key,
           mode: aplNode.mode,
           resultVariable: aplNode.result_variable,
+          appendTo: aplNode.append_to,
+        };
+        break;
+      case 'entity-create':
+        wNode.type = 'entity-create';
+        wNode.entityCreateConfig = {
+          entityType: aplNode.entity_type,
+          mapping: aplNode.mapping,
+          resultVariable: aplNode.result_variable,
+          appendTo: aplNode.append_to,
         };
         break;
       case 'approval-gate':
@@ -721,6 +731,18 @@ export function workflowToAPL(wf: WorkflowFile): APLDocument {
         key: node.entityAttachConfig?.key ?? '',
         mode: node.entityAttachConfig?.mode,
         result_variable: node.entityAttachConfig?.resultVariable ?? '',
+        append_to: node.entityAttachConfig?.appendTo || undefined,
+        next: getNextNode(node.id, node.type),
+      } as APLNode);
+    } else if (node.type === 'entity-create') {
+      const mapping = node.entityCreateConfig?.mapping;
+      aplNodes.push({
+        ...baseNode,
+        type: 'entity-create',
+        entity_type: node.entityCreateConfig?.entityType ?? '',
+        mapping: mapping && Object.keys(mapping).length > 0 ? mapping : undefined,
+        result_variable: node.entityCreateConfig?.resultVariable ?? '',
+        append_to: node.entityCreateConfig?.appendTo || undefined,
         next: getNextNode(node.id, node.type),
       } as APLNode);
     } else if (node.type === 'dmn') {

@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { EngineAPI, EntityDiffDTO, EntitySummaryDTO, EntityVerificationDTO, EntityVersionDTO } from '@/api/engine';
 import { JsonViewer } from '@/components/json/JsonViewer';
+import { EntityLinksProvider } from './EntityLink';
 import { EntityStateBadge } from './EntityStateBadge';
 import { EntityValue } from './EntityValue';
 import { formatWhen } from './entityFormat';
 import { ValueChange } from './EntityChangeCard';
 
 const SYSTEM_LABELS: [string, string][] = [
-  ['process_key', 'Process'], ['process_version', 'Process version'], ['instance_id', 'Instance'],
+  ['process_key', 'Process'], ['process_version', 'Process version'], ['instance_id', 'Instance'], ['activity_id', 'Created by step'],
   ['started_by', 'Started by'], ['started_at', 'Started'], ['ended_at', 'Ended'], ['sealed_at', 'Sealed'],
 ];
 
@@ -65,6 +66,7 @@ export const EntityDetail: React.FC<{
   }, [projectId, entity.id, entity.headVersion]);
 
   return (
+    <EntityLinksProvider projectId={projectId}>
     <div className="flex flex-col gap-3">
       <header className="flex flex-wrap items-start gap-2">
         <div className="min-w-0">
@@ -158,7 +160,7 @@ export const EntityDetail: React.FC<{
               {Object.entries(version.content.data ?? {}).map(([field, value]) => (
                 <tr key={field} className="border-t border-hairline align-top">
                   <td className="py-1.5 pr-2 font-mono text-linen">{field}</td>
-                  <td className="max-w-[260px] break-words py-1.5 pr-2 font-mono">
+                  <td className="max-w-[320px] break-words py-1.5 pr-2 font-mono">
                     <EntityValue value={value} />
                   </td>
                   <td className="py-1.5 font-mono text-[11px] text-sand">
@@ -199,5 +201,6 @@ export const EntityDetail: React.FC<{
         </>
       )}
     </div>
+    </EntityLinksProvider>
   );
 };

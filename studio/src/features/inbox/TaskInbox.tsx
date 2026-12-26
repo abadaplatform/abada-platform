@@ -16,6 +16,7 @@ import { decisionError, decisionPayload, humanize, TaskOutcome } from './decisio
 import { ToolApprovalCard } from './ToolApprovalCard';
 import { ChangeForm, prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
 import { EntityChangeCard } from '@/features/operations/EntityChangeCard';
+import { EntityLinksProvider } from '@/features/operations/EntityLink';
 import { FormFiles, FormFilesContext } from './fileFieldModel';
 import { discardFile, fetchFileBlob, uploadTaskFile } from '@/api/files';
 import { FileAccessContext } from '@/components/json/fileAccess';
@@ -396,7 +397,7 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                   <h3 className="mb-3 text-sm font-semibold text-saffron">
                     {entityChange.approveOutcome ? 'Change to approve' : 'Change of an entity'}
                   </h3>
-                  <EntityChangeCard change={entityChange.change} />
+                  <EntityLinksProvider projectId={selectedTask.projectId}><EntityChangeCard change={entityChange.change} /></EntityLinksProvider>
                 </div>
               )}
 

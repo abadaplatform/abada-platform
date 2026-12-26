@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AttachedEntityDTO, InstanceEntityDTO, DraftEntityFieldDTO } from '@/api/engine';
 import { EntityChangeCard } from './EntityChangeCard';
 import { EntityDetail } from './EntityDetail';
+import { EntityLinksProvider } from './EntityLink';
 import { EntityStateBadge } from './EntityStateBadge';
 import { EntityValue } from './EntityValue';
 import { formatWhen } from './entityFormat';
@@ -29,8 +30,8 @@ const FieldValue: React.FC<{ field: DraftEntityFieldDTO }> = ({ field }) => {
   );
 };
 
-/** One entity the instance read, with its data at the version it read. */
-const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO }> = ({ projectId, attached }) => {
+/** One entity the instance read or created at a step, with its data at that version. */
+const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO; created?: boolean }> = ({ projectId, attached, created }) => {
   const [open, setOpen] = useState(false);
   return (
     <li className="rounded-panel border border-hairline p-3">
@@ -47,13 +48,13 @@ const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO 
       </div>
       <p className="mt-1 text-[11px] text-sand">
         {attached.activityId
-          ? <>Read by step <span className="font-mono text-linen">{attached.activityId}</span></>
+          ? <>{created ? 'Created' : 'Read'} by step <span className="font-mono text-linen">{attached.activityId}</span></>
           : 'Attached when the instance started'}
         {` · ${formatWhen(attached.attachedAt)}`}
       </p>
       {attached.headVersion > attached.version && (
         <p className="mt-1 text-[11px] text-saffron">
-          The entity is now at version {attached.headVersion}. This instance keeps version {attached.version}.
+          The entity is now at version {attached.headVersion}. {created ? 'This instance created' : 'This instance keeps'} version {attached.version}.
         </p>
       )}
       {open && (
@@ -81,12 +82,22 @@ export const InstanceEntityPanel: React.FC<{
   if (!entity) {
     return <p className={`text-xs ${error ? 'text-desert-rose' : 'text-sand'} ${className}`}>{error ?? 'Loading…'}</p>;
   }
+  const created = entity.created ?? [];
   return (
+    <EntityLinksProvider projectId={projectId}>
     <div className={`flex flex-col gap-4 ${className}`}>
-      {(entity.state !== 'NONE' || entity.attached.length === 0) && <CreatedEntity projectId={projectId} entity={entity} />}
+      {(entity.state !== 'NONE' || entity.attached.length + created.length === 0) && <CreatedEntity projectId={projectId} entity={entity} />}
       {entity.change && (
         <section aria-label="Entity change">
           <EntityChangeCard change={entity.change} />
+        </section>
+      )}
+      {created.length > 0 && (
+        <section aria-label="Entities created on the way">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">Created on the way</h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {created.map((made) => <AttachedEntity key={made.entityId} projectId={projectId} attached={made} created />)}
+          </ul>
         </section>
       )}
       {entity.attached.length > 0 && (
@@ -100,6 +111,7 @@ export const InstanceEntityPanel: React.FC<{
         </section>
       )}
     </div>
+    </EntityLinksProvider>
   );
 };
 

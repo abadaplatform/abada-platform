@@ -154,7 +154,31 @@ class AplEntityBindingParserTest {
         assertThat(node.resultVariable()).isEqualTo("c");
     }
 
+    @Test
+    void aCreateNodeNeedsATypeAndAVariable() {
+        for (String broken : new String[] {"result_variable: o", "entity_type: t", "entity_type: t, mapping: {},"
+                + " result_variable: o", "entity_type: t, mapping: { a: '${b +}' }, result_variable: o",
+                "entity_type: t, mapping: { Name: '${b}' }, result_variable: o",
+                "entity_type: t, result_variable: o, append_to: o"}) {
+            assertThatThrownBy(() -> parser.parse(step("entity-create", broken))).as(broken)
+                    .isInstanceOf(BpmnValidationException.class).hasMessageContaining("entity-create node 'load'");
+        }
+        var node = parser.parse(step("entity-create",
+                "entity_type: t, mapping: { a: '${b}' }, result_variable: o, append_to: all")).getEntityCreate("load");
+        assertThat(node.typeKey()).isEqualTo("t");
+        assertThat(node.mapping()).containsExactly(Map.entry("a", "${b}"));
+        assertThat(node.resultVariable()).isEqualTo("o");
+        assertThat(node.appendTo()).isEqualTo("all");
+        // Linked forms may fill every field.
+        assertThat(parser.parse(step("entity-create", "entity_type: t, result_variable: o")).getEntityCreate("load")
+                .mapping()).isEmpty();
+    }
+
     private static byte[] attach(String fields) {
+        return step("entity-attach", fields);
+    }
+
+    private static byte[] step(String type, String fields) {
         return ("""
                 version: abada.io/v1
                 metadata: { key: reader, name: Reader }
@@ -162,9 +186,9 @@ class AplEntityBindingParserTest {
                   entry: start
                   nodes:
                     - { id: start, type: webhook, next: load }
-                    - { id: load, type: entity-attach, next: done, %s }
+                    - { id: load, type: %s, next: done, %s }
                     - { id: done, type: end }
-                """.formatted(fields)).getBytes(StandardCharsets.UTF_8);
+                """.formatted(type, fields)).getBytes(StandardCharsets.UTF_8);
     }
 
     private static byte[] document(String entity) {

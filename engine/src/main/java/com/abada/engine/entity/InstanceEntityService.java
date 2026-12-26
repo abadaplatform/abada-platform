@@ -65,11 +65,13 @@ public class InstanceEntityService {
      * @param entity the sealed entity, null in every other state
      * @param fields the draft's fields, empty once sealed (read the version instead)
      * @param attached the entity versions the instance read, oldest first, in every state
+     * @param created the entities its {@code entity-create} steps sealed, oldest first, in every state
      * @param change the change this instance proposes to an existing entity, null for other processes
      */
     public record InstanceEntity(State state, String typeKey, Integer typeVersion, String businessKey,
             EntityReader.EntitySummary entity, List<DraftField> fields,
-            List<EntityAttachService.AttachedEntity> attached, EntityChangeService.ChangeView change) {}
+            List<EntityAttachService.AttachedEntity> attached, List<EntityAttachService.AttachedEntity> created,
+            EntityChangeService.ChangeView change) {}
 
     private final EntityBindingService bindings;
     private final EntitySealService seals;
@@ -77,9 +79,12 @@ public class InstanceEntityService {
     private final PersistenceService persistence;
     private final EntityAttachService attachments;
     private final EntityChangeService changes;
+    private final EntityLinks links;
 
     public InstanceEntityService(EntityBindingService bindings, EntitySealService seals, EntityReader entities,
-            PersistenceService persistence, EntityAttachService attachments, EntityChangeService changes) {
+            PersistenceService persistence, EntityAttachService attachments, EntityChangeService changes,
+            EntityLinks links) {
+        this.links = links;
         this.bindings = bindings;
         this.seals = seals;
         this.entities = entities;
@@ -95,8 +100,9 @@ public class InstanceEntityService {
                 : bindings.fromJson(deployment.getEntityBinding());
         String projectId = instance.getProjectId();
         var attached = attachments.attached(projectId, instance.getId());
+        var created = attachments.created(projectId, instance.getId());
         if (binding == null || binding.changes()) {
-            return new InstanceEntity(State.NONE, null, null, null, null, List.of(), attached,
+            return new InstanceEntity(State.NONE, null, null, null, null, List.of(), attached, created,
                     binding == null ? null : changes.ofInstance(instance, revealPii).orElse(null));
         }
 
@@ -104,12 +110,12 @@ public class InstanceEntityService {
             var sealed = entities.createdBy(projectId, instance.getId());
             if (sealed.isPresent()) {
                 return new InstanceEntity(State.SEALED, binding.typeKey(), binding.typeVersion(),
-                        sealed.get().businessKey(), sealed.get(), List.of(), attached, null);
+                        sealed.get().businessKey(), sealed.get(), List.of(), attached, created, null);
             }
         }
         if (ended(instance.getStatus())) {
             return new InstanceEntity(State.NOT_CREATED, binding.typeKey(), binding.typeVersion(), null, null,
-                    List.of(), attached, null);
+                    List.of(), attached, created, null);
         }
 
         EntityBindingService.PinnedType type = bindings.pinned(projectId, binding.typeKey(), binding.typeVersion());
@@ -123,15 +129,17 @@ public class InstanceEntityService {
         for (JsonNode field : declared) {
             String expression = binding.mapping().get(field.path("name").asText());
             if (expression != null) {
-                fields.add(draft(field, type.document(), expression, instance.getVariables(), values, revealPii));
+                fields.add(draft(field, type.document(), expression, instance.getVariables(), values, revealPii,
+                        links.in(projectId)));
             }
         }
         return new InstanceEntity(State.DRAFT, binding.typeKey(), binding.typeVersion(),
-                keyPreview(type.document().businessKey(), values, instance), null, fields, attached, null);
+                keyPreview(type.document().businessKey(), values, instance), null, fields, attached, created, null);
     }
 
     private static DraftField draft(JsonNode declared, EntityTypeDocument type, String expression,
-            Map<String, Object> variables, Map<String, JsonNode> values, boolean revealPii) {
+            Map<String, Object> variables, Map<String, JsonNode> values, boolean revealPii,
+            EntityLinks.Resolver links) {
         String name = declared.path("name").asText();
         EntityTypeDocument.Field field = type.field(name);
         boolean hidden = EntitySealService.containsPii(field) && !revealPii;
@@ -149,7 +157,7 @@ public class InstanceEntityService {
                 value = JSON.valueToTree(evaluated);
                 try {
                     ObjectNode checked = EntityDataValidator.data(JSON.createArrayNode().add(declared),
-                            Map.of(name, evaluated));
+                            Map.of(name, evaluated), links);
                     value = checked.path(name);
                     values.put(name, value);
                     state = FieldState.READY;

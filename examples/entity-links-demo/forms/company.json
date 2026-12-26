@@ -1,0 +1,19 @@
+{
+  "title": "The company",
+  "entityType": "company",
+  "fields": [
+    { "id": "company_name", "type": "string", "label": "Name of the company", "required": true, "minLength": 2, "entityField": "name" },
+    {
+      "id": "legal_form",
+      "type": "select",
+      "label": "Legal form",
+      "required": true,
+      "entityField": "legal_form",
+      "options": [
+        { "value": "sole_trader", "label": "Sole trader" },
+        { "value": "partnership", "label": "Partnership" },
+        { "value": "limited_company", "label": "Limited company" }
+      ]
+    }
+  ]
+}

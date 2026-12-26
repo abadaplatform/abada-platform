@@ -152,6 +152,50 @@ class PostgresEntityTest {
         }
     }
 
+    /** One instance seals several entities at its steps, and one at most when it completes. */
+    @Test
+    void anInstanceCreatesSeveralEntitiesOnItsWay() throws Exception {
+        String projectId;
+        String instanceId;
+        try (ConfigurableApplicationContext context = start()) {
+            projectId = sealedCustomer(context, "kyc-create");
+            AbadaEngine engine = context.getBean(AbadaEngine.class);
+            engine.deploy(projectId, new ByteArrayInputStream("""
+                    version: abada.io/v1
+                    metadata: { key: twins, name: Twins }
+                    flow:
+                      entry: start
+                      nodes:
+                        - { id: start, type: webhook, next: first }
+                        - { id: first, type: entity-create, entity_type: customer_kyc, mapping: { full_name: "${a}", country: "${c}" }, result_variable: one, append_to: all, next: second }
+                        - { id: second, type: entity-create, entity_type: customer_kyc, mapping: { full_name: "${b}", country: "${c}" }, result_variable: two, append_to: all, next: wait }
+                        - { id: wait, type: human-input, description: Wait, assignees: [kyc], next: done }
+                        - { id: done, type: end }
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            instanceId = engine.startProcess(projectId, "twins", "alice", Map.of("a", "Zoe", "b", "Max", "c", "BE"))
+                    .getId();
+
+            JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+            String sealed = jdbc.queryForObject("SELECT created_by_instance_id FROM entities WHERE project_id = ?"
+                    + " AND created_by_activity_id IS NULL", String.class, projectId);
+            assertThatThrownBy(() -> jdbc.update("UPDATE entities SET created_by_activity_id = NULL,"
+                    + " created_by_instance_id = ? WHERE business_key = 'KYC-BE-000002'", sealed))
+                    .isInstanceOf(DataAccessException.class).hasStackTraceContaining("uk_entities_sealed_by");
+        }
+        try (ConfigurableApplicationContext context = start()) {
+            // The instance, its list and what it created outlive a restart.
+            assertThat((List<?>) context.getBean(AbadaEngine.class).getProcessInstanceById(instanceId)
+                    .getVariable("all")).hasSize(2);
+            assertThat(context.getBean(EntityAttachService.class).created(projectId, instanceId))
+                    .extracting(EntityAttachService.AttachedEntity::businessKey)
+                    .containsExactly("KYC-BE-000002", "KYC-BE-000003");
+            decide(context, instanceId, "alice", null);
+            EntityReader reader = context.getBean(EntityReader.class);
+            assertThat(reader.list(projectId, "customer_kyc", null, 0, 10)).hasSize(3).allSatisfy(entity ->
+                    assertThat(reader.verify(projectId, entity.id()).orElseThrow().valid()).isTrue());
+        }
+    }
+
     private static void decide(ConfigurableApplicationContext context, String instanceId, String user,
             String outcome) {
         AbadaEngine engine = context.getBean(AbadaEngine.class);

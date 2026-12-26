@@ -21,13 +21,21 @@ export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string)
   return [...current.values()].flatMap((definition) => {
     if (definition.schemaType !== 'APL_NATIVE' || !definition.bpmnXml) return [];
     try {
-      const entity = parse(definition.bpmnXml)?.metadata?.entity;
-      // A process in read mode starts on an entity: it maps no field and pins no type version.
-      if (entity?.type !== typeKey || entity.mode === 'read') return [];
-      return [{ processKey: definition.id, name: definition.name || definition.id, version: definition.version,
-        ...(entity.mode === 'change' ? { changes: true } : {}),
-        // Linked task forms fill fields the source does not map; only the engine knows them all.
-        fields: definition.entityFields ?? Object.keys(entity.mapping ?? {}) }];
+      const source = parse(definition.bpmnXml);
+      const entity = source?.metadata?.entity;
+      const use = { processKey: definition.id, name: definition.name || definition.id, version: definition.version };
+      const nodes: { type?: string; entity_type?: string; mapping?: object }[] = source?.flow?.nodes ?? [];
+      const steps = nodes.filter((node) => node.type === 'entity-create' && node.entity_type === typeKey);
+      return [
+        // A process in read mode starts on an entity: it maps no field and pins no type version.
+        ...(entity?.type === typeKey && entity.mode !== 'read' ? [{ ...use,
+          ...(entity.mode === 'change' ? { changes: true } : {}),
+          // Linked task forms fill fields the source does not map; only the engine knows them all.
+          fields: definition.entityFields ?? Object.keys(entity.mapping ?? {}) }] : []),
+        // Steps that create an entity on the way fill it too.
+        ...(steps.length > 0 ? [{ ...use, fields: definition.createdEntityFields?.[typeKey]
+          ?? [...new Set(steps.flatMap((step) => Object.keys(step.mapping ?? {})))] }] : []),
+      ];
     } catch {
       return [];
     }

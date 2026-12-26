@@ -54,7 +54,8 @@ export const canLink = fits;
 
 /** What an entity field is, in the words of a rule list. */
 export function describeEntityField(field: EntityField): string {
-  if (field.type === 'list') return `a list of ${field.items?.type ?? 'values'}`;
+  if (field.type === 'list') return field.items?.type === 'entity' ? 'a list of links to entities' : `a list of ${field.items?.type ?? 'values'}`;
+  if (field.type === 'entity') return 'a link to an entity';
   const parts = [
     field.enum.length > 0 && `one of ${field.enum.join(', ')}`,
     field.pattern && `matching ${field.pattern}`,

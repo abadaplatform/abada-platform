@@ -184,6 +184,36 @@ class EntityTypeDocumentTest {
     }
 
     @Test
+    void aFieldMayLinkOneEntityOrAList() {
+        String key = "{ template: \"A-${seq:4}\" }";
+        EntityTypeDocument type = EntityTypeDocument.parse(yaml(minimal(key, """
+                  - { name: owner, type: entity, entity_type: person }
+                  - { name: branches, type: list, items: { type: entity, entity_type: case_file } }
+                  - name: seat
+                    type: object
+                    fields:
+                      - { name: landlord, type: entity, entity_type: person }
+                """)));
+        assertThat(type.field("owner").type()).isEqualTo(FieldType.ENTITY);
+        assertThat(type.field("owner").entityType()).isEqualTo("person");
+        assertThat(type.field("branches").items().entityType()).isEqualTo("case_file");
+        assertThat(type.field("branches").linkedTypes()).containsExactly("case_file");
+        assertThat(type.field("seat").linkedTypes()).containsExactly("person");
+
+        assertThat(rejected(minimal(key, "  - { name: owner, type: entity }")).issues())
+                .anyMatch(issue -> issue.message().contains("must name the Entity Type"));
+        assertThat(rejected(minimal(key, "  - { name: owners, type: list, items: { type: entity } }")).issues())
+                .anyMatch(issue -> issue.path().equals("/fields/0/items"));
+        assertThat(rejected(minimal(key, "  - { name: owner, type: string, entity_type: person }")).issues())
+                .anyMatch(issue -> issue.path().equals("/fields/0/entity_type"));
+        assertThat(rejected(minimal(key, "  - { name: owner, type: entity, entity_type: Person }"))
+                .schemaViolation()).isTrue();
+        assertThat(rejected(minimal("{ template: \"A-${owner}\" }",
+                "  - { name: owner, type: entity, entity_type: person, required: true }")).issues())
+                .anyMatch(issue -> issue.path().equals("/business_key/template"));
+    }
+
+    @Test
     void changeProcessRules() {
         String head = minimal("{ template: \"A-${seq:4}\" }", """
                   - { name: status, type: string }

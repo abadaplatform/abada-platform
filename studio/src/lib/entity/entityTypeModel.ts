@@ -8,7 +8,7 @@ import { type Document, LineCounter, isCollection, isMap, isNode, isSeq, parseDo
  * here is lenient so that a half-finished document can still be edited.
  */
 
-export const FIELD_TYPES = ['string', 'number', 'integer', 'boolean', 'date', 'datetime', 'enum', 'object', 'list', 'file'] as const;
+export const FIELD_TYPES = ['string', 'number', 'integer', 'boolean', 'date', 'datetime', 'enum', 'object', 'list', 'file', 'entity'] as const;
 export type EntityFieldType = (typeof FIELD_TYPES)[number];
 export const CLASSIFICATIONS = ['public', 'sensitive', 'pii'] as const;
 export type Classification = (typeof CLASSIFICATIONS)[number];
@@ -18,6 +18,8 @@ export type NodePath = (string | number)[];
 
 export interface EntityListItems {
   type: EntityFieldType;
+  /** The Entity Type a link points to. */
+  entity_type?: string;
   enum: string[];
   fields: EntityField[];
 }
@@ -35,6 +37,8 @@ export interface EntityField {
   max_length?: number;
   minimum?: number;
   maximum?: number;
+  /** The Entity Type a link points to. */
+  entity_type?: string;
   /** Sub-fields of an object. */
   fields: EntityField[];
   /** Item type of a list. */
@@ -100,9 +104,11 @@ const readField = (value: unknown): EntityField => {
     max_length: number(raw.max_length),
     minimum: number(raw.minimum),
     maximum: number(raw.maximum),
+    entity_type: raw.entity_type === undefined ? undefined : text(raw.entity_type),
     fields: list(raw.fields).map(readField),
     ...(items && { items: {
       type: oneOf(FIELD_TYPES, items.type, 'string'),
+      entity_type: items.entity_type === undefined ? undefined : text(items.entity_type),
       enum: list(items.enum).map(text),
       fields: list(items.fields).map(readField),
     } }),
@@ -259,9 +265,9 @@ export const setBusinessKey = (source: string, value: { template: string } | { f
 const CONSTRAINTS: Partial<Record<EntityFieldType, string[]>> = {
   string: ['enum', 'pattern', 'min_length', 'max_length'],
   number: ['minimum', 'maximum'], integer: ['minimum', 'maximum'],
-  enum: ['enum'], object: ['fields'], list: ['items'],
+  enum: ['enum'], object: ['fields'], list: ['items'], entity: ['entity_type'],
 };
-const ALL_CONSTRAINTS = ['enum', 'pattern', 'min_length', 'max_length', 'minimum', 'maximum', 'fields', 'items'];
+const ALL_CONSTRAINTS = ['enum', 'pattern', 'min_length', 'max_length', 'minimum', 'maximum', 'fields', 'items', 'entity_type'];
 const typeDefaults = (type: EntityFieldType): Record<string, unknown> => (type === 'enum' ? { enum: ['option_1', 'option_2'] }
   : type === 'list' ? { items: { type: 'string' } } : {});
 
@@ -414,7 +420,7 @@ export const keyTemplate = (parts: KeyPart[]): string => parts.map((part) => (pa
 
 /** Why a field cannot be part of the business key, or null when it can (the engine's rule). */
 export function keyFieldProblem(field: EntityField): string | null {
-  if (!['string', 'number', 'integer', 'enum', 'date'].includes(field.type)) return `a ${field.type} cannot be in a key`;
+  if (!['string', 'number', 'integer', 'enum', 'date'].includes(field.type)) return field.type === 'entity' ? 'a link cannot be in a key' : `a ${field.type} cannot be in a key`;
   if (field.classification === 'pii') return 'personal data cannot be in a key';
   if (!field.required) return 'must be required';
   return null;

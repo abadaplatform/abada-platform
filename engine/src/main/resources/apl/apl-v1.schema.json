@@ -1037,6 +1037,67 @@
       "additionalProperties": false,
       "description": "In-transaction script; deployable only when the operator enables scripts."
     },
+    "entityCreateNode": {
+      "title": "APLEntityCreateNode",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "type": {
+          "const": "entity-create"
+        },
+        "name": {
+          "$ref": "#/$defs/nodeName"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step is for; also its name when `name` is left out."
+        },
+        "next": {
+          "$ref": "#/$defs/nodeRef"
+        },
+        "entity_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$",
+          "description": "Key of an Entity Type of the project."
+        },
+        "mapping": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Entity field name to an expression over the instance variables, e.g. ${owner_name}. Fields that a linked task form fills need no line."
+        },
+        "result_variable": {
+          "$ref": "#/$defs/variableName",
+          "description": "Variable that receives the sealed entity as {id, type, key, version, data}; pii fields are left out. Map it to an entity field to link it."
+        },
+        "append_to": {
+          "$ref": "#/$defs/variableName",
+          "description": "List variable the entity is also added to; created when it does not exist yet. A loop uses it to gather several entities."
+        },
+        "loop": {
+          "$ref": "#/$defs/loop"
+        },
+        "ui": {
+          "$ref": "#/$defs/uiPosition"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "entity_type",
+        "result_variable"
+      ],
+      "additionalProperties": false,
+      "description": "Creates a Business Entity and seals its version 1 when the step is reached, without waiting for the end of the process. An entity that cannot be created stops the step with an incident."
+    },
     "entityAttachNode": {
       "title": "APLEntityAttachNode",
       "type": "object",
@@ -1065,7 +1126,7 @@
         "key": {
           "type": "string",
           "minLength": 1,
-          "description": "Expression giving the entity's business key, e.g. ${customer_ref}."
+          "description": "Expression giving the entity's business key, e.g. ${customer_ref}, which reads its current version; or a link another entity holds, e.g. ${company.data.owner}, which reads the version it names."
         },
         "mode": {
           "enum": [
@@ -1077,6 +1138,10 @@
         "result_variable": {
           "$ref": "#/$defs/variableName",
           "description": "Variable that receives the entity as {id, type, key, version, data}; pii fields are left out."
+        },
+        "append_to": {
+          "$ref": "#/$defs/variableName",
+          "description": "List variable the entity is also added to; created when it does not exist yet. A loop uses it to gather several entities."
         },
         "loop": {
           "$ref": "#/$defs/loop"
@@ -1668,6 +1733,9 @@
         },
         {
           "$ref": "#/$defs/entityAttachNode"
+        },
+        {
+          "$ref": "#/$defs/entityCreateNode"
         }
       ]
     },
@@ -1690,7 +1758,8 @@
         "signal",
         "call-process",
         "for-each",
-        "entity-attach"
+        "entity-attach",
+        "entity-create"
       ]
     },
     "routes": {

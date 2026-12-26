@@ -1,0 +1,8 @@
+{
+  "title": "Ask for a licence",
+  "entityType": "business_licence",
+  "fields": [
+    { "id": "company_ref", "type": "string", "label": "Key of the company, such as CO-000001", "required": true },
+    { "id": "activity", "type": "string", "label": "Activity", "required": true, "entityField": "activity" }
+  ]
+}

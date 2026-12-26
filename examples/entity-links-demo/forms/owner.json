@@ -1,0 +1,9 @@
+{
+  "title": "An owner",
+  "entityType": "person",
+  "fields": [
+    { "id": "full_name", "type": "string", "label": "Full name", "required": true, "minLength": 2, "entityField": "full_name" },
+    { "id": "nationality", "type": "string", "label": "Nationality (two letters, such as CD)", "required": true, "entityField": "nationality" },
+    { "id": "another_owner", "type": "boolean", "label": "The company has another owner" }
+  ]
+}

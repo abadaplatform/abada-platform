@@ -18,7 +18,8 @@ import { useSnapshotHistory } from '@/lib/history/useSnapshotHistory';
 import { backdrop, modal, useMotionVariants } from '@/lib/motion';
 import { Segmented, ToolButton } from '../DesignerControls';
 import { FieldList, DRAG_NEW_FIELD } from './FieldList';
-import { FieldProperties } from './FieldProperties';
+import { FieldProperties, type LinkTarget } from './FieldProperties';
+import { useProjectEntityTypes } from '../form/projectEntityTypes';
 import { type ProjectProcess, TypeProperties } from './TypeProperties';
 import { YamlCodeEditor } from './YamlCodeEditor';
 import { FIELD_PALETTE, issueField, issueText, samePath } from './fieldTypes';
@@ -96,6 +97,13 @@ export const EntityTypeEditor: React.FC<EntityTypeEditorProps> = ({ projectId, i
   const dirty = source !== initialSource;
   const breaking = useMemo(() => (saved && read.model ? breakingChanges(saved, read.model, uses ?? []) : []), [saved, read.model, uses]);
   const selected = selection && fieldAt(model, selection) ? selection : null;
+
+  // The type itself is a target too (a company that owns companies), under the key being written.
+  const { types } = useProjectEntityTypes(projectId);
+  const linkTargets = useMemo<LinkTarget[]>(() => [
+    ...(types ?? []).filter((type) => type.key !== saved?.key && type.key !== model.key),
+    ...(model.key ? [model] : []),
+  ].map((type) => ({ key: type.key, name: type.name || type.key })), [types, saved, model]);
 
   const savedKey = saved?.key;
   useEffect(() => {
@@ -363,6 +371,7 @@ export const EntityTypeEditor: React.FC<EntityTypeEditorProps> = ({ projectId, i
                 <aside aria-label="Properties" inert={broken} className={`overflow-y-auto border-t border-hairline bg-mocha-deep p-3 md:border-l md:border-t-0 ${broken ? 'opacity-50' : ''}`}>
                   {selected ? (
                     <FieldProperties key={selected.join('.')} model={model} path={selected} issues={issues} uses={uses ?? []}
+                      linkTargets={linkTargets}
                       onPatch={(path, patch, key) => change((text) => patchAt(text, path, patch), key)}
                       onRename={(path, name) => guarded(path, 'Rename', () => change((text) => renameField(text, model, path, name)))}
                       onType={(path, type) => guarded(path, 'Retype', () => change((text) => setFieldType(text, path, type)))}

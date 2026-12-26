@@ -9,7 +9,10 @@ const validate = vi.fn();
 const definitions = vi.fn();
 vi.mock('@/api/apl', () => ({ AplAPI: { validate } }));
 vi.mock('@/api/engine', () => ({ EngineAPI: { getProcessDefinitions: definitions } }));
-vi.mock('@/api/projects', () => ({ ProjectAPI: { documents: vi.fn(async () => [{ processKey: 'fix_file', name: 'Fix a file', status: 'ACTIVE' }]) } }));
+vi.mock('@/api/projects', () => ({ ProjectAPI: {
+  tree: vi.fn(async () => [{ id: 'r2', kind: 'RESOURCE', status: 'ENTITY_TYPE', name: 'person.entity.yaml' }]),
+  getResource: vi.fn(async () => ({ contentBase64: btoa('metadata: { key: person, name: Person }\nfields: []\n') })),
+  documents: vi.fn(async () => [{ processKey: 'fix_file', name: 'Fix a file', status: 'ACTIVE' }]) } }));
 
 const { EntityTypeEditor } = await import('./EntityTypeEditor');
 
@@ -89,6 +92,20 @@ describe('EntityTypeEditor', () => {
     expect(row('fields.1').textContent).toContain('revenue');
     expect(document.body.textContent).toContain('the design shows the last version that did');
     expect(field('[aria-label="Field types"]').hasAttribute('inert')).toBe(true);
+  });
+
+  it('links a field, or the items of a list, to an entity type of the project', async () => {
+    await open();
+    await press('→Entity link');
+    const target = () => field<HTMLSelectElement>('#entity-field-target');
+    expect([...target().options].map((option) => option.value)).toEqual(['', 'person', 'customer_file']);
+    write(target(), 'person');
+    expect(code().value).toContain('{ name: entity, type: entity, entity_type: person }');
+    write(field('#entity-field-type'), 'list');
+    expect(code().value).not.toContain('entity_type');
+    write(field('#entity-item-type'), 'entity');
+    write(field('#entity-item-target'), 'person');
+    expect(readEntityType(code().value).model!.fields[2].items).toMatchObject({ type: 'entity', entity_type: 'person' });
   });
 
   it('undoes from inside the YAML pane with the same history', async () => {
