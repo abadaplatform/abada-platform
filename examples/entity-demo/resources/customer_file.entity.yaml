@@ -1,0 +1,13 @@
+version: abada.io/v1
+kind: EntityType
+metadata:
+  key: customer_file
+  name: Customer file
+business_key:
+  template: "CF-${country}-${seq:6}"
+fields:
+  - { name: full_name,      type: string, required: true, classification: pii }
+  - { name: country,        type: string, required: true, pattern: "^[A-Z]{2}$" }
+  - { name: monthly_income, type: number, minimum: 0, classification: sensitive }
+  - { name: risk_level,     type: enum, enum: [low, medium, high], required: true }
+  - { name: decision,       type: enum, enum: [approve, reject], required: true }

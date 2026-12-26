@@ -1,0 +1,67 @@
+version: abada.io/v1
+
+metadata:
+  key: customer_file_demo
+  name: Customer file demo
+  description: Two people fill in a customer file; it is signed when the process ends
+  variables:
+    - { name: full_name, type: string, sensitive: true }
+    - { name: country, type: string }
+    - { name: monthly_income, type: number }
+    - { name: risk_level, type: string }
+  entity:
+    type: customer_file
+    mode: create
+    seal_on: end
+    mapping:
+      full_name: ${full_name}
+      country: ${country}
+      monthly_income: ${monthly_income}
+      risk_level: ${risk_level}
+      decision: ${review_outcome}
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: New customer
+      next: identify
+
+    - id: identify
+      type: human-input
+      name: Identify the customer
+      description: Enter who the customer is
+      assignees: [abada-task-user]
+      formKey: customer-identity
+      next: risk
+
+    - id: risk
+      type: decision-table
+      name: Rate the risk
+      description: Rate the risk from the monthly income
+      decisionKey: CUSTOMER_RISK
+      hitPolicy: FIRST
+      inputs:
+        income: "${monthly_income}"
+      rules:
+        - when: "income >= 3000"
+          then: { risk_level: low }
+        - when: "income >= 1000"
+          then: { risk_level: medium }
+        - otherwise: true
+          then: { risk_level: high }
+      next: review
+
+    - id: review
+      type: human-input
+      name: Review the file
+      description: Approve or reject the customer
+      assignees: [abada-task-user]
+      outcomes:
+        approve: { next: done }
+        reject: { next: done, comment: required }
+
+    - id: done
+      type: end
+      name: File signed

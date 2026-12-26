@@ -11,6 +11,7 @@ import { LineagePanel } from './LineagePanel';
 import { VersionsPanel } from './VersionsPanel';
 import { ErrorDetailsDialog } from './ErrorDetailsDialog';
 import { NodeTelemetry } from './instanceTelemetry';
+import { InstanceEntityPanel } from './InstanceEntityPanel';
 import { VariablesPanel } from './VariablesPanel';
 import type { FailureDetails } from './NodeIncidentCard';
 import { useNodeIncidents } from './useNodeIncidents';
@@ -149,7 +150,7 @@ export const InstanceDetailView: React.FC<InstanceDetailViewProps> = ({
 
   const selectedNode = workflow?.nodes.find((node) => node.id === selectedNodeId) ?? null;
   const drawerTitle = drawerTab === 'step' ? (selectedNode?.title ?? 'Step')
-    : drawerTab === 'variables' ? 'Variables'
+    : drawerTab === 'variables' ? 'Variables' : drawerTab === 'entity' ? 'Entity'
       : drawerTab === 'lineage' ? 'Lineage' : `Versions of ${instance.processDefinitionName || humanize(instance.processDefinitionId)}`;
 
   return (
@@ -196,6 +197,7 @@ export const InstanceDetailView: React.FC<InstanceDetailViewProps> = ({
                 <VariablesPanel variables={data.variables} visibleFacts={playback.frame?.history} lag={playback.lag}
                   onJumpToNow={playback.jumpToNow} resetKey={instanceId} projectId={projectId} />
               )}
+              {drawerTab === 'entity' && <InstanceEntityPanel projectId={projectId} entity={data.entity} error={data.entityError} />}
               {drawerTab === 'lineage' && <LineagePanel projectId={projectId} instanceId={instanceId} onOpenInstance={onOpenInstance} embedded />}
               {drawerTab === 'versions' && (
                 <VersionsPanel projectId={projectId} processKeys={[instance.processDefinitionId]} canRollBack={canRollBack}

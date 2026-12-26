@@ -4,6 +4,7 @@ import {
   Bot,
   Braces,
   CheckCircle2,
+  Database,
   Loader2,
   Pin,
   PinOff,
@@ -11,10 +12,11 @@ import {
   RefreshCcw,
   X,
 } from 'lucide-react';
-import { ActivityHistoryDTO, EngineAPI, ProcessInstanceDTO, ProjectJob } from '@/api/engine';
+import { ActivityHistoryDTO, EngineAPI, InstanceEntityDTO, ProcessInstanceDTO, ProjectJob } from '@/api/engine';
 import { AgentStepEvidence, EvidenceAPI } from '@/api/evidence';
 import { WorkflowFile } from '@/types';
 import { humanize, statusOf } from '@/lib/run/instanceFormat';
+import { InstanceEntityPanel } from './InstanceEntityPanel';
 import { VariablesPanel } from './VariablesPanel';
 import {
   AuditTimeline,
@@ -23,7 +25,7 @@ import {
 } from '@/features/operations/instanceTelemetry';
 import { INSPECTOR_PANEL_DEFAULT_WIDTH } from '@/lib/run/panelPrefs';
 
-type InspectorTab = 'telemetry' | 'variables' | 'audit';
+type InspectorTab = 'telemetry' | 'variables' | 'entity' | 'audit';
 
 interface LiveInstanceInspectorProps {
   instance: ProcessInstanceDTO;
@@ -46,8 +48,8 @@ interface LiveInstanceInspectorProps {
 
 /**
  * Right-side inspector shown while a live instance is open on the canvas.
- * Three tabs: node Telemetry (driven by the selected graph node), state
- * Variables and the chronological Audit Trail. Instance-wide lifecycle info
+ * Four tabs: node Telemetry (driven by the selected graph node), state
+ * Variables, the Entity the instance builds and the chronological Audit Trail. Instance-wide lifecycle info
  * lives in the bottom InstanceOverviewBar instead.
  */
 export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
@@ -69,6 +71,8 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
   const [jobs, setJobs] = useState<ProjectJob[]>([]);
   const [variables, setVariables] = useState<Record<string, unknown> | null>(null);
   const [agentSteps, setAgentSteps] = useState<AgentStepEvidence[]>([]);
+  const [entity, setEntity] = useState<InstanceEntityDTO | null>(null);
+  const [entityError, setEntityError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -76,6 +80,9 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
 
   const load = useCallback(async () => {
     if (!projectId) return;
+    void EngineAPI.getInstanceEntity(projectId, instanceId)
+      .then((found) => { setEntity(found); setEntityError(null); })
+      .catch((cause) => setEntityError(cause instanceof Error ? cause.message : 'The entity could not be loaded'));
     try {
       const [hist, jobList, vars] = await Promise.all([
         EngineAPI.getInstanceHistory(instanceId, projectId),
@@ -93,6 +100,12 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
       setLoading(false);
     }
   }, [projectId, instanceId]);
+
+  // Another instance: never show the previous one's entity while loading.
+  useEffect(() => {
+    setEntity(null);
+    setEntityError(null);
+  }, [instanceId]);
 
   useEffect(() => {
     void load();
@@ -203,6 +216,7 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
         {([
           { id: 'telemetry', label: 'Telemetry', icon: Bot },
           { id: 'variables', label: 'Variables', icon: Braces },
+          { id: 'entity', label: 'Entity', icon: Database },
           { id: 'audit', label: 'Audit Trail', icon: Radio },
         ] as const).map((item) => (
           <button
@@ -295,6 +309,10 @@ export const LiveInstanceInspector: React.FC<LiveInstanceInspectorProps> = ({
         )}
 
         {tab === 'variables' && <VariablesPanel variables={variables} resetKey={instanceId} className="p-4" projectId={projectId} />}
+
+        {tab === 'entity' && (
+          <InstanceEntityPanel projectId={projectId} entity={entity} error={entityError} className="p-4" />
+        )}
 
         {tab === 'audit' && <AuditTimeline history={history} />}
       </div>

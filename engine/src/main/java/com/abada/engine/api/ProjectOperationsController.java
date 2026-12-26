@@ -10,6 +10,7 @@ import com.abada.engine.dto.ChildActivityInstance;
 import com.abada.engine.dto.SuspensionRequest;
 import com.abada.engine.dto.VariablePatchRequest;
 import com.abada.engine.dto.VariableValue;
+import com.abada.engine.entity.InstanceEntityService;
 import com.abada.engine.persistence.entity.ProjectMemberEntity.Role;
 import com.abada.engine.persistence.repository.ActivityHistoryRepository;
 import com.abada.engine.project.ProjectAccessService;
@@ -41,14 +42,17 @@ public class ProjectOperationsController {
     private final IdempotencyService idempotency;
     private final ObjectMapper objectMapper;
     private final ProjectAccessService access;
+    private final InstanceEntityService entities;
 
     public ProjectOperationsController(AbadaEngine engine, ActivityHistoryRepository history,
-            IdempotencyService idempotency, ObjectMapper objectMapper, ProjectAccessService access) {
+            IdempotencyService idempotency, ObjectMapper objectMapper, ProjectAccessService access,
+            InstanceEntityService entities) {
         this.engine = engine;
         this.history = history;
         this.idempotency = idempotency;
         this.objectMapper = objectMapper;
         this.access = access;
+        this.entities = entities;
     }
 
     @GetMapping("/variables")
@@ -132,6 +136,19 @@ public class ProjectOperationsController {
             @PathVariable String instanceId) {
         requireInstance(projectId, instanceId, false);
         return ResponseEntity.ok(engine.lineage(instanceId));
+    }
+
+    /**
+     * The instance's Business Entity: a draft computed from its variables while
+     * it runs, the sealed entity once it completed. {@code pii} values follow
+     * the rule of {@link ProjectEntityController}.
+     */
+    @GetMapping("/entity")
+    public ResponseEntity<InstanceEntityService.InstanceEntity> entity(@PathVariable String projectId,
+            @PathVariable String instanceId) {
+        ProcessInstance instance = requireInstance(projectId, instanceId, false);
+        return ResponseEntity.ok(entities.read(instance,
+                ProjectEntityController.mayReadPii(access, projectId)));
     }
 
     private ProcessInstance requireInstance(String projectId, String instanceId, boolean mutation) {

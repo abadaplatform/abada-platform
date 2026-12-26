@@ -11,6 +11,7 @@ const engine = vi.hoisted(() => ({
   getJobs: vi.fn(),
   getInstanceVariables: vi.fn(),
   retryJob: vi.fn(),
+  getInstanceEntity: vi.fn(async () => ({ state: 'NONE', typeKey: null, typeVersion: null, businessKey: null, entity: null, fields: [] })),
 }));
 const evidence = vi.hoisted(() => ({ steps: vi.fn(), payloads: vi.fn() }));
 vi.mock('@/api/engine', async (original) => ({

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityHistoryDTO, ActivityInstanceDTO, EngineAPI, ProcessDefinitionDTO, ProcessInstanceDTO, ProjectJob,
+  ActivityHistoryDTO, ActivityInstanceDTO, EngineAPI, InstanceEntityDTO, ProcessDefinitionDTO, ProcessInstanceDTO, ProjectJob,
 } from '@/api/engine';
 import { AgentStepEvidence, EvidenceAPI } from '@/api/evidence';
 import { aplToWorkflow, parseAPLYaml } from '@/lib/apl/parser';
@@ -26,6 +26,8 @@ export function useInstanceData(projectId: string | undefined, instanceId: strin
   const [variables, setVariables] = useState<Record<string, unknown> | null>(null);
   const [jobs, setJobs] = useState<ProjectJob[]>([]);
   const [agentSteps, setAgentSteps] = useState<AgentStepEvidence[]>([]);
+  const [entity, setEntity] = useState<InstanceEntityDTO | null>(null);
+  const [entityError, setEntityError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -56,9 +58,12 @@ export function useInstanceData(projectId: string | undefined, instanceId: strin
     }
   }, [projectId, instanceId]);
 
-  /* Variables, jobs and agent steps: a slower read, refreshed with the rest. */
+  /* Variables, entity, jobs and agent steps: a slower read, refreshed with the rest. */
   const loadDetails = useCallback(async () => {
     if (!projectId) return;
+    void EngineAPI.getInstanceEntity(projectId, instanceId)
+      .then((found) => { setEntity(found); setEntityError(null); })
+      .catch((cause) => setEntityError(cause instanceof Error ? cause.message : 'The entity could not be loaded'));
     try {
       const [vars, jobList] = await Promise.all([
         EngineAPI.getInstanceVariables(instanceId, projectId),
@@ -78,6 +83,10 @@ export function useInstanceData(projectId: string | undefined, instanceId: strin
   }, [load, loadDetails]);
 
   const isTerminal = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(statusOf(instance));
+  // Polling stops at the end: read the final values once more, the sealed entity among them.
+  useEffect(() => {
+    if (isTerminal) void loadDetails();
+  }, [isTerminal, loadDetails]);
   const refresh = useCallback(() => {
     void load(false);
     void loadDetails();
@@ -103,7 +112,7 @@ export function useInstanceData(projectId: string | undefined, instanceId: strin
   }, [instance, definition, activities, history, variables, jobs]);
 
   return {
-    instance, workflow, definition, activities, history, variables, jobs, agentSteps,
+    instance, workflow, definition, activities, history, variables, entity, entityError, jobs, agentSteps,
     error, loading, isTerminal, live, load, refresh, exportTrace,
   };
 }

@@ -1,20 +1,21 @@
 import React from 'react';
 import { AnimatePresence, m } from 'motion/react';
-import { Braces, GitBranch, History, MousePointerClick, X } from 'lucide-react';
+import { Braces, Database, GitBranch, History, MousePointerClick, X } from 'lucide-react';
 import { slideFrom, useMotionVariants } from '@/lib/motion';
 
-export type DrawerTab = 'step' | 'variables' | 'lineage' | 'versions';
+export type DrawerTab = 'step' | 'variables' | 'entity' | 'lineage' | 'versions';
 
 const TABS: { id: DrawerTab; label: string; icon: React.ElementType }[] = [
   { id: 'step', label: 'Step', icon: MousePointerClick },
   { id: 'variables', label: 'Variables', icon: Braces },
+  { id: 'entity', label: 'Entity', icon: Database },
   { id: 'lineage', label: 'Lineage', icon: GitBranch },
   { id: 'versions', label: 'Versions', icon: History },
 ];
 
 /**
  * The details of the run in a drawer that rises over the lower part of the
- * canvas: the selected step, variables, lineage and versions. The tab strip
+ * canvas: the selected step, variables, entity, lineage and versions. The tab strip
  * stays on the canvas; a tab opens the drawer, the same tab or Esc closes it.
  */
 export const InstanceDrawer: React.FC<{

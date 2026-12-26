@@ -1,0 +1,18 @@
+{
+  "title": "Identify the customer",
+  "fields": [
+    { "id": "full_name", "type": "string", "label": "Full name", "required": true, "minLength": 2 },
+    {
+      "id": "country",
+      "type": "select",
+      "label": "Country",
+      "required": true,
+      "options": [
+        { "value": "CD", "label": "DR Congo" },
+        { "value": "BE", "label": "Belgium" },
+        { "value": "FR", "label": "France" }
+      ]
+    },
+    { "id": "monthly_income", "type": "number", "label": "Monthly income (USD)", "required": true, "min": 0 }
+  ]
+}

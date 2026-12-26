@@ -180,7 +180,8 @@ public class EntitySealService {
         return count != null && count > 0;
     }
 
-    private JsonNode typeTree(String projectId, EntityBindingService.Binding binding) {
+    /** The pinned type as stored, for {@link EntityDataValidator}. */
+    JsonNode typeTree(String projectId, EntityBindingService.Binding binding) {
         String json = jdbc.queryForObject("SELECT schema_json FROM entity_types WHERE project_id = ? AND type_key = ?"
                 + " AND version = ?", String.class, projectId, binding.typeKey(), binding.typeVersion());
         try {
@@ -199,16 +200,13 @@ public class EntitySealService {
                 throw new ProcessEngineException("The business key comes from start input '" + key.fromStartInput()
                         + "', which this instance does not have");
             }
-            value = input instanceof Number number ? CanonicalJson.es6(number.doubleValue()) : input.toString();
+            value = keyText(input);
         } else {
             StringBuilder built = new StringBuilder();
             for (EntityTypeDocument.KeyPart part : key.parts()) {
                 switch (part) {
                     case EntityTypeDocument.Literal literal -> built.append(literal.text());
-                    case EntityTypeDocument.FieldRef ref -> {
-                        JsonNode field = data.path(ref.field());
-                        built.append(field.isNumber() ? CanonicalJson.es6(field.doubleValue()) : field.asText());
-                    }
+                    case EntityTypeDocument.FieldRef ref -> built.append(keyText(data.path(ref.field())));
                     case EntityTypeDocument.Sequence sequence -> {
                         long next = nextSequence(projectId, type.key());
                         String digits = Long.toString(next);
@@ -227,6 +225,16 @@ public class EntitySealService {
                     + " control characters");
         }
         return value;
+    }
+
+    /** A start input as it appears in a business key. */
+    static String keyText(Object input) {
+        return input instanceof Number number ? CanonicalJson.es6(number.doubleValue()) : input.toString();
+    }
+
+    /** A field value as it appears in a business key. */
+    static String keyText(JsonNode field) {
+        return field.isNumber() ? CanonicalJson.es6(field.doubleValue()) : field.asText();
     }
 
     /**

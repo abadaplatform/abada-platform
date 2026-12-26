@@ -80,6 +80,14 @@ public class EntityReader {
                 (row, index) -> summary(row), projectId, entityId).stream().findFirst();
     }
 
+    /** The entity an instance sealed, when it did. */
+    public Optional<EntitySummary> createdBy(String projectId, String instanceId) {
+        return jdbc.query("SELECT id, project_id, type_key, business_key, status, head_version,"
+                + " created_by_instance_id, created_at, updated_at FROM entities WHERE project_id = ?"
+                + " AND created_by_instance_id = ?",
+                (row, index) -> summary(row), projectId, instanceId).stream().findFirst();
+    }
+
     /**
      * One version as stored, with its {@code pii} values decrypted when
      * {@code revealPii} is true and left as {@code {"$pii": "…"}} otherwise.

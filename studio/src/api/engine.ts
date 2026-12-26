@@ -289,6 +289,35 @@ export interface EntityVerificationDTO {
   problems: string[];
 }
 
+/** One mapped field of a draft entity. `value` is `{"$pii": null}` when the caller may not read it. */
+export interface DraftEntityFieldDTO {
+  name: string;
+  type: string;
+  label: string | null;
+  required: boolean;
+  classification: string | null;
+  expression: string;
+  state: 'READY' | 'WAITING' | 'INVALID';
+  /** Completing the instance now would be refused because of this field. */
+  blocking: boolean;
+  value: unknown;
+  problem: string | null;
+}
+
+/**
+ * The Business Entity of one instance: a draft while it runs (computed, never
+ * stored or signed), the sealed entity once it completed. `NONE`: the process
+ * declares no entity. `NOT_CREATED`: the instance ended without sealing one.
+ */
+export interface InstanceEntityDTO {
+  state: 'NONE' | 'DRAFT' | 'SEALED' | 'NOT_CREATED';
+  typeKey: string | null;
+  typeVersion: number | null;
+  businessKey: string | null;
+  entity: EntitySummaryDTO | null;
+  fields: DraftEntityFieldDTO[];
+}
+
 export interface DefinitionVersionDTO {
   version: number;
   deploymentId: string;
@@ -564,6 +593,16 @@ export class EngineAPI {
     if (filter.key) query.set('key', filter.key);
     const res = await authenticatedFetch(`${this.BASE_URL}/projects/${projectId}/entities?${query}`,
       { headers: this.getHeaders() });
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
+  /** The entity of one instance: a draft while it runs, the sealed entity afterwards. */
+  static async getInstanceEntity(projectId: string, instanceId: string): Promise<InstanceEntityDTO> {
+    const res = await authenticatedFetch(
+      `${this.BASE_URL}/projects/${projectId}/instances/${encodeURIComponent(instanceId)}/entity`,
+      { headers: this.getHeaders() },
+    );
     if (!res.ok) throw await apiError(res);
     return res.json();
   }
