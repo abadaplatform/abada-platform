@@ -1,18 +1,20 @@
 {
   "title": "Identify the customer",
+  "entityType": "customer_file",
   "fields": [
-    { "id": "full_name", "type": "string", "label": "Full name", "required": true, "minLength": 2 },
+    { "id": "full_name", "type": "string", "label": "Full name", "required": true, "minLength": 2, "entityField": "full_name" },
     {
       "id": "country",
       "type": "select",
       "label": "Country",
       "required": true,
+      "entityField": "country",
       "options": [
         { "value": "CD", "label": "DR Congo" },
         { "value": "BE", "label": "Belgium" },
         { "value": "FR", "label": "France" }
       ]
     },
-    { "id": "monthly_income", "type": "number", "label": "Monthly income (USD)", "required": true, "min": 0 }
+    { "id": "monthly_income", "type": "number", "label": "Monthly income (USD)", "required": true, "entityField": "monthly_income" }
   ]
 }

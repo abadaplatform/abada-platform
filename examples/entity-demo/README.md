@@ -7,8 +7,8 @@ table.
 | File | What it is |
 | --- | --- |
 | `resources/customer_file.entity.yaml` | The Entity Type: which fields a customer file has |
-| `processes/customer-file.apl.yaml` | The process; `metadata.entity` maps its variables to those fields |
-| `forms/customer-identity.json` | The form of the first task |
+| `processes/customer-file.apl.yaml` | The process; `metadata.entity` names the type and maps what no form fills (risk and decision) |
+| `forms/customer-identity.json` | The form of the first task, linked to the type: its three fields fill the entity without a mapping |
 
 ## Run it
 
@@ -21,6 +21,10 @@ table.
    name, country, income and risk are filled in; the decision still waits.
 6. Complete **Review the file**. The process ends and the entity is **Sealed**,
    for example `CF-CD-000001`, version 1. **Verify** checks its signature.
+
+To see the link, open the form **customer-identity** in the project: its fields
+carry a link icon, and **Entity** in the palette lists the fields of the
+customer file you can still drag in.
 
 The tasks go to the `abada-task-user` group. Rejecting also seals the file,
 with the decision `reject`: what was decided is part of the record. Cancel the

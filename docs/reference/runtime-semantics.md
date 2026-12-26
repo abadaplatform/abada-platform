@@ -83,12 +83,16 @@ should use external tasks and an idempotent worker operation.
   with `ABADA-FORM-001`) and its schema, revision and sha256 are stored with
   the version. Editing a form affects only versions deployed after the edit;
   a rollback redeploys and pins the current form.
+- A form linked to an Entity Type (`entityType`, `entityField`) is pinned with
+  the entity field's rules added; a link that does not hold fails the
+  deployment with `ABADA-FORM-002`. Editing the Entity Type later changes
+  nothing for the deployed version. An empty linked text is stored as `null`.
 - Completing or deciding a task with a pinned form validates the submitted
   values against it after the claim and outcome checks and before any
   variable is written, in the same transaction. Any broken rule refuses the
   whole command: HTTP 422 `FORM_INVALID` with `details.violations` listing
   `{ field, rule }` (rules: `required`, `type`, `format`, `pattern`,
-  `minLength`, `maxLength`, `min`, `max`, `option`, `decimals`,
+  `minLength`, `maxLength`, `min`, `max`, `option`, `decimals`, `integer`,
   `not_submittable`, and for file fields `file_unknown`, `file_not_pending`,
   `file_size`, `file_type`, `file_total`). Values are never echoed or logged. The task stays open;
   no history, outbox event or variable is written.

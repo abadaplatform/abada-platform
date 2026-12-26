@@ -488,6 +488,45 @@ exactly one step, in order. A form without `layout` lays itself out: one
 column for a short form, two or three for a long one on a wide screen, one
 on a phone.
 
+**Linking a form to an Entity Type** (optional). `entityType` at the top of the
+form names an [Entity Type](entity-types.md) of the project, and `entityField`
+on a field names the top-level entity field it fills:
+
+```json
+{ "title": "Identify the customer", "entityType": "customer_file",
+  "fields": [
+    { "id": "full_name", "type": "string", "label": "Full name", "required": true, "entityField": "full_name" },
+    { "id": "comment", "type": "textarea", "label": "Internal note" } ] }
+```
+
+The linked field takes the entity field's rules, which are not copied into the
+form file. The form may be stricter, never looser. When a process using the
+form is deployed, the engine adds the rules to the form it pins:
+
+| Entity field | Form types that can fill it | Rules taken |
+| --- | --- | --- |
+| `string` | `string`, `textarea`, `email`, `url`, `select`, `radio` (only the last two when it has an `enum`) | `min_length`, `max_length`, `pattern` (kept next to the form's own), `enum` as the choices |
+| `enum` | `select`, `radio` | the values, as the choices |
+| `number` | `number`, `currency` | `minimum`, `maximum` |
+| `integer` | `number` | `minimum`, `maximum`, whole numbers only |
+| `boolean`, `date`, `datetime` | the same type | none |
+| `file` | `file` without `multiple` | none |
+| `list` of `string` or `enum` | `multiselect`, `checkbox-group` | the item's `enum` as the choices |
+| `list` of `file` | `file` with `multiple` | none |
+
+A rule the form sets itself is kept when it is stricter. A choice field that
+lists its own `options` keeps them, so it can offer fewer values or give them
+labels; each value must be one the entity accepts. `object` fields and other
+lists cannot be linked. `required` is not taken, because an entity may be
+filled over several tasks: the deployment checks it over the whole process. A
+linked text field submitted empty stores `null`, not an empty string.
+
+An unknown type or field, two fields filling the same entity field, an
+incompatible type or a looser rule refuses the deployment (`ABADA-FORM-002`).
+An entity `pattern` a form cannot check in the browser is a warning
+(`ABADA-FORM-003`): it is still checked when the entity is sealed. How linked
+fields reach the entity: [`business-entities.md`](business-entities.md#fields-filled-by-a-form).
+
 ---
 
 ### 4.7 DMN Rule Table — `decision-table`

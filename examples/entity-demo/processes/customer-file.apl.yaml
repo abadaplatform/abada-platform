@@ -13,10 +13,8 @@ metadata:
     type: customer_file
     mode: create
     seal_on: end
+    # The form customer-identity is linked to customer_file: its fields need no line here.
     mapping:
-      full_name: ${full_name}
-      country: ${country}
-      monthly_income: ${monthly_income}
       risk_level: ${risk_level}
       decision: ${review_outcome}
 

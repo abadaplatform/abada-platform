@@ -128,6 +128,18 @@ Export and import through Git sync G1 keep the kind, the key and the bytes
 ([`project-folder.md`](../reference/project-folder.md)). The graphical
 editor is described below.
 
+## Forms linked to Entity Types (done)
+
+Requested on 2026-12-26. The Entity Type holds the truth (fields, rules,
+`pii`); a task form is a window on it. The link is optional and forms stay
+independent JSON resources. The form editor offers the type's fields, the
+engine merges their rules into the pinned form and derives the mapping, and
+the deployment reports contradictions and required fields nothing fills.
+Contract: [`business-entities.md`](../reference/business-entities.md#fields-filled-by-a-form).
+Both sides run `engine/src/test/resources/forms/entity-link-conformance.json`.
+The prefilled form of a change request, limited to the fields the change
+process may touch, comes with B4.
+
 ## B2 — Create and seal, engine side (done)
 
 `metadata.entity` in `create` mode (`ABADA-APL-ENTITY-001`); mapping checked

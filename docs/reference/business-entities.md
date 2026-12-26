@@ -46,13 +46,46 @@ copy of the instance variables. Expressions are CEL, like conditions; a
 variable that is absent when the instance completes is an error, as
 everywhere else.
 
+### Fields filled by a form
+
+A task form can be linked to the Entity Type
+([form schema](apl-node-reference.md#task-form-schema)). When a process uses
+such a form and creates an entity of the same type, its linked fields need no
+mapping line: the deployment adds `${variable}` for each of them and pins the
+result with the process version. `mapping` then holds only what no form fills,
+and may be left out altogether:
+
+```yaml
+  entity:
+    type: customer_file
+    mapping:
+      risk_level: ${risk_level}   # set by a decision table, not by a form
+```
+
+- A mapping line written by hand wins over a link.
+- Two form fields with different ids that fill the same entity field refuse
+  the deployment; the same id in two forms (a later task corrects an earlier
+  one) is fine.
+- A linked field that can be left blank or hidden is a deployment warning. The
+  sealing rule is the same as for a hand-written mapping: a variable that is
+  absent or a required value that is empty when the instance completes blocks
+  the seal, and with it the completing command.
+- Forms stay independent project resources. Without `entityType` a form
+  behaves exactly as before.
+
+`GET` of a process definition lists the fields its version fills in
+`entityFields`.
+
 ## At deployment
 
 | Check | Code |
 | --- | --- |
 | `type`, `mode`, `seal_on` and `mapping` are well formed; every expression compiles | `ABADA-APL-ENTITY-001` |
-| The type exists in the project; every mapped name is a declared top-level field; every required field is mapped; `${variable}` mapped to a field has a compatible declared type (`metadata.variables`); a type whose key comes `from_start_input` names a declared variable when the process declares any | `ABADA-APL-ENTITY-002` |
+| The type exists in the project; every mapped name is a declared top-level field; every required field is mapped or filled by a linked form field; at least one field is filled; no entity field is filled by two different form variables; `${variable}` mapped to a field has a compatible declared type (`metadata.variables`); a type whose key comes `from_start_input` names a declared variable when the process declares any | `ABADA-APL-ENTITY-002` |
 | A change process listed by the type is not deployed in the project (warning) | `ABADA-APL-ENTITY-003` |
+| A linked form field can be left blank or hidden and nothing else is known to fill it, or a task form is linked to another Entity Type and is not copied (warnings) | `ABADA-APL-ENTITY-004` |
+| A form's link does not hold: unknown type or field, incompatible type, looser rule | `ABADA-FORM-002` |
+| A linked entity `pattern` cannot be checked by the form (warning) | `ABADA-FORM-003` |
 
 The deployment pins the type: an immutable copy goes to `entity_types` (a
 new version only when the document changed) and the binding, with the type
