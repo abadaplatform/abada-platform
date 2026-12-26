@@ -5,6 +5,7 @@ import com.abada.engine.core.OutboxService;
 import com.abada.engine.core.ProcessInstance;
 import com.abada.engine.core.exception.ProcessEngineException;
 import com.abada.engine.core.model.EntityBindingMeta;
+import com.abada.engine.expression.ExpressionEvaluationException;
 import com.abada.engine.expression.WorkflowExpressions;
 import com.abada.engine.persistence.PersistenceService;
 import com.abada.engine.persistence.entity.ProcessDefinitionEntity;
@@ -86,8 +87,8 @@ public class EntitySealService {
         Map<String, Object> values = new LinkedHashMap<>();
         for (Map.Entry<String, String> mapped : binding.mapping().entrySet()) {
             try {
-                values.put(mapped.getKey(), WorkflowExpressions.compile(mapped.getValue())
-                        .evaluate(instance.getVariables()));
+                values.put(mapped.getKey(), mapped(type.document().field(mapped.getKey()), mapped.getValue(),
+                        instance.getVariables()));
             } catch (RuntimeException exception) {
                 throw new ProcessEngineException("Entity field '" + mapped.getKey() + "' could not be evaluated: "
                         + exception.getMessage());
@@ -172,6 +173,22 @@ public class EntitySealService {
         history.record("ENTITY_SEALED", instance, null, Map.of("entityId", entityId, "typeKey", binding.typeKey(),
                 "businessKey", businessKey, "version", 1, "chainSha256", chainSha));
         return new Sealed(entityId, businessKey, 1, chainSha);
+    }
+
+    /**
+     * The value a mapping gives. An optional field nobody filled has none: its
+     * variable (or object key) does not exist, or holds an empty text. Any
+     * other failure is an error, and so is a missing value of a required field.
+     */
+    static Object mapped(EntityTypeDocument.Field field, String expression, Map<String, Object> variables) {
+        Object value;
+        try {
+            value = WorkflowExpressions.compile(expression).evaluate(variables);
+        } catch (ExpressionEvaluationException exception) {
+            if (!field.required() && exception.isMissingValue()) return null;
+            throw exception;
+        }
+        return !field.required() && "".equals(value) ? null : value;
     }
 
     private boolean sealed(String instanceId) {

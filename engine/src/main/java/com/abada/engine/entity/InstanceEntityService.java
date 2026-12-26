@@ -3,7 +3,6 @@ package com.abada.engine.entity;
 import com.abada.engine.core.ProcessInstance;
 import com.abada.engine.core.model.ProcessStatus;
 import com.abada.engine.expression.ExpressionEvaluationException;
-import com.abada.engine.expression.WorkflowExpressions;
 import com.abada.engine.persistence.PersistenceService;
 import com.abada.engine.persistence.entity.ProcessDefinitionEntity;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -53,8 +52,8 @@ public class InstanceEntityService {
     /**
      * One mapped field. {@code value} is {@code {"$pii": null}} when the caller
      * may not read it. {@code blocking} is true when completing the instance now
-     * would be refused because of this field: an optional field blocks too while
-     * its expression reads a variable that does not exist.
+     * would be refused because of this field; an optional field without a value
+     * never blocks.
      */
     public record DraftField(String name, String type, String label, boolean required, String classification,
             String expression, FieldState state, boolean blocking, JsonNode value, String problem) {}
@@ -132,7 +131,7 @@ public class InstanceEntityService {
         JsonNode value = null;
         String problem = null;
         try {
-            Object evaluated = WorkflowExpressions.compile(expression).evaluate(variables);
+            Object evaluated = EntitySealService.mapped(field, expression, variables);
             if (evaluated == null) {
                 state = FieldState.WAITING;
                 blocking = field.required();

@@ -82,7 +82,7 @@ class InstanceEntityApiTest {
                 .containsEntry("businessKey", "CF-${country}-######").containsEntry("entity", null);
         assertThat(fields(empty)).hasSize(5).allSatisfy((name, field) ->
                 assertThat(field).containsEntry("state", "WAITING").containsEntry("value", null)
-                        .containsEntry("blocking", true));
+                        .containsEntry("blocking", !name.equals("monthly_income")));
 
         complete(instanceId, Map.of("full_name", "Amina Kabila", "country", "CD", "monthly_income", 1500));
         Map<String, Object> partial = entity(instanceId, "alice");
@@ -92,7 +92,7 @@ class InstanceEntityApiTest {
         assertThat(fields(partial).get("risk_level")).containsEntry("value", "medium");
         assertThat(fields(partial).get("decision")).containsEntry("state", "WAITING");
 
-        // An optional field set to null no longer blocks the end; a required one still does.
+        // An optional field without a value never blocks the end; a required one does.
         Map<String, Object> cleared = new LinkedHashMap<>();
         cleared.put("monthly_income", null);
         cleared.put("review_outcome", null);

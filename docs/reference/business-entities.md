@@ -42,9 +42,13 @@ flow: { ... }
 ```
 
 The mapping is an allow-list: only mapped fields enter the entity, never a
-copy of the instance variables. Expressions are CEL, like conditions; a
-variable that is absent when the instance completes is an error, as
-everywhere else.
+copy of the instance variables. Expressions are CEL, like conditions.
+
+An **optional** field nobody filled does not stop the process: when its
+variable (or a key of an object it reads) does not exist, is `null` or is an
+empty text, the field is left out of the entity. A **required** field without
+a value refuses the completion. So does any other failure of an expression, or
+a value the type refuses, for optional fields too.
 
 ### Fields filled by a form
 
@@ -66,10 +70,10 @@ and may be left out altogether:
 - Two form fields with different ids that fill the same entity field refuse
   the deployment; the same id in two forms (a later task corrects an earlier
   one) is fine.
-- A linked field that can be left blank or hidden is a deployment warning. The
-  sealing rule is the same as for a hand-written mapping: a variable that is
-  absent or a required value that is empty when the instance completes blocks
-  the seal, and with it the completing command.
+- A linked field that can be left blank or hidden while the entity field is
+  required is a deployment warning: without a value when the instance
+  completes, the completing command is refused. An optional one is simply left
+  out of the entity.
 - Forms stay independent project resources. Without `entityType` a form
   behaves exactly as before.
 
@@ -83,7 +87,7 @@ and may be left out altogether:
 | `type`, `mode`, `seal_on` and `mapping` are well formed; every expression compiles | `ABADA-APL-ENTITY-001` |
 | The type exists in the project; every mapped name is a declared top-level field; every required field is mapped or filled by a linked form field; at least one field is filled; no entity field is filled by two different form variables; `${variable}` mapped to a field has a compatible declared type (`metadata.variables`); a type whose key comes `from_start_input` names a declared variable when the process declares any | `ABADA-APL-ENTITY-002` |
 | A change process listed by the type is not deployed in the project (warning) | `ABADA-APL-ENTITY-003` |
-| A linked form field can be left blank or hidden and nothing else is known to fill it, or a task form is linked to another Entity Type and is not copied (warnings) | `ABADA-APL-ENTITY-004` |
+| The only form field linked to a required entity field can be left blank or hidden, or a task form is linked to another Entity Type and is not copied (warnings) | `ABADA-APL-ENTITY-004` |
 | A form's link does not hold: unknown type or field, incompatible type, looser rule | `ABADA-FORM-002` |
 | A linked entity `pattern` cannot be checked by the form (warning) | `ABADA-FORM-003` |
 
@@ -196,8 +200,7 @@ same access as reading the instance (project VIEWER, OPERATOR or OWNER).
   expression could not be evaluated) or `INVALID` (the Entity Type refuses the
   value, with the same check as the seal: completing now would fail).
 - `blocking` is true when completing now would be refused because of that field.
-  An optional field blocks too while its expression reads a variable that does
-  not exist yet: set it to `null` when there is nothing to record.
+  An optional field without a value never blocks.
 - In a draft's `businessKey`, a field without a valid value stays as `${field}`
   and the sequence shows as `#`, one per digit. Reading a draft takes no number.
 - `pii` values follow the rule above: other members get `{"$pii": null}` and no

@@ -133,11 +133,14 @@ public final class WorkflowExpressions {
             try {
                 result = program.eval(activation);
             } catch (CelEvaluationException exception) {
-                throw new ExpressionEvaluationException(source, firstLine(exception.getMessage()));
+                String reason = firstLine(exception.getMessage());
+                throw exception.getErrorCode() == dev.cel.common.CelErrorCode.ATTRIBUTE_NOT_FOUND
+                        ? ExpressionEvaluationException.missingValue(source, reason)
+                        : new ExpressionEvaluationException(source, reason);
             }
             if (result instanceof CelUnknownSet) {
                 List<String> missing = identifiers.stream().filter(name -> !activation.containsKey(name)).sorted().toList();
-                throw new ExpressionEvaluationException(source, "undefined variable(s) " + missing);
+                throw ExpressionEvaluationException.missingValue(source, "undefined variable(s) " + missing);
             }
             return fromCel(result);
         }

@@ -147,6 +147,51 @@ class LinkedFormTest {
     }
 
     @Test
+    void anOptionalFieldLeftBlankNeitherWarnsNorStopsTheEnd() {
+        form("identity", IDENTITY.replace("{ \"id\": \"comment\"",
+                "{ \"id\": \"nick\", \"type\": \"string\", \"label\": \"Nickname\", \"entityField\": \"nickname\" },"
+                        + " { \"id\": \"comment\""));
+        // risk: a variable no step sets, a key an object lacks, and a blank text the enum would refuse.
+        for (String risk : List.of("${risk}", "${comment.level}", "${comment}")) {
+            ProcessDefinitionEntity deployed = deploy("  entity: { type: customer_file, mapping: { risk: '" + risk
+                    + "' } }\n", "identity");
+            assertThat(warnings(deployed, "ABADA-APL-ENTITY-004")).isEmpty();
+            Object comment = risk.contains(".") ? Map.of() : "";
+            String instanceId = start();
+            Map<String, Object> values = new HashMap<>(Map.of("name", "Amina", "country", "CD"));
+            if (risk.contains(".")) engine.updateProcessVariables(instanceId, Map.of("comment", comment));
+            else values.put("comment", comment);
+            ResponseEntity<Map<String, Object>> ended = complete(instanceId, values);
+            assertThat(ended.getStatusCode()).as("%s: %s", risk, ended.getBody()).isEqualTo(HttpStatus.OK);
+            Map<String, Object> version = rest.exchange("/v1/projects/{p}/entities/{e}/versions/1", HttpMethod.GET,
+                    new HttpEntity<>(headers()), MAP, projectId, entities().getFirst().get("id")).getBody();
+            assertThat(((Map<?, ?>) version.get("content")).get("data"))
+                    .as(risk).isEqualTo(Map.of("full_name", "Amina", "country", "CD"));
+        }
+        assertThat(entities()).hasSize(3);
+    }
+
+    @Test
+    void anOptionalFieldWithAWrongValueOrABrokenExpressionStillStopsTheEnd() {
+        form("identity", IDENTITY);
+        for (String risk : List.of("${\"medium\"}", "${name - 1}")) {
+            deploy("  entity: { type: customer_file, mapping: { risk: '" + risk + "' } }\n", "identity");
+            assertThat(complete(start(), Map.of("name", "Amina", "country", "CD")).getStatusCode().isError())
+                    .as(risk).isTrue();
+        }
+        assertThat(entities()).isEmpty();
+    }
+
+    @Test
+    void aRequiredFieldNothingSetStillStopsTheEnd() {
+        form("identity", IDENTITY.replace("\"required\": true, \"entityField\": \"country\"",
+                "\"entityField\": \"country\""));
+        deploy(BINDING, "identity");
+        assertThat(complete(start(), Map.of("name", "Amina")).getStatusCode().isError()).isTrue();
+        assertThat(entities()).isEmpty();
+    }
+
+    @Test
     void twoVariablesForOneEntityFieldNeedAMapping() {
         form("identity", IDENTITY);
         form("correct", """

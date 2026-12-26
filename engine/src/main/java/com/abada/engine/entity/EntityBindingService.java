@@ -46,7 +46,7 @@ public class EntityBindingService {
     public static final String BINDING_CODE = "ABADA-APL-ENTITY-002";
     /** A change process listed by the type is not deployed in the project. */
     public static final String CHANGE_PROCESS_CODE = "ABADA-APL-ENTITY-003";
-    /** A linked form field that does not surely reach the entity (warning). */
+    /** A linked form field that does not surely fill a required entity field, or is not copied (warning). */
     public static final String LINK_CODE = "ABADA-APL-ENTITY-004";
 
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
@@ -194,10 +194,10 @@ public class EntityBindingService {
             String mapped = mapping.get(field.name()).strip();
             List<FormSnapshotService.LinkedField> read = sources.stream()
                     .filter(source -> expression(source).equals(mapped)).toList();
-            if (!read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
+            if (field.required() && !read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
                 FormSnapshotService.LinkedField first = read.getFirst();
                 warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, first.nodeId(), "form '" + first.formKey()
-                        + "': field '" + first.link().variable() + "' can be left blank or hidden, and entity field '"
+                        + "': field '" + first.link().variable() + "' can be left blank or hidden, and required entity field '"
                         + field.name() + "' reads it when the process ends; unless another step sets it, the process"
                         + " cannot complete"));
             }
