@@ -1,0 +1,41 @@
+version: abada.io/v1
+metadata:
+  key: kyc_risk_review
+  name: KYC risk review
+  entity:
+    type: customer_kyc
+    mode: change
+    result_variable: customer
+    mapping:
+      risk_level: ${proposed_risk}
+    reason: ${reason}
+    approved_by:
+      - { node: first_review, accept: approve }
+      - { node: second_review, accept: approve }
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: propose
+    - id: propose
+      type: human-input
+      description: Propose the new risk level
+      assignees: [kyc]
+      next: first_review
+    - id: first_review
+      type: human-input
+      description: First approval
+      assignees: [kyc]
+      outcomes:
+        approve: { next: second_review }
+        reject: { next: done, comment: required }
+    - id: second_review
+      type: human-input
+      description: Second approval
+      assignees: [kyc]
+      outcomes:
+        approve: { next: done }
+        reject: { next: done, comment: required }
+    - id: done
+      type: end

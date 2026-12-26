@@ -37,11 +37,11 @@ class AplEntityBindingParserTest {
     }
 
     @Test
-    void refusesModesNotAvailableYetAndBadMappings() {
+    void refusesUnknownModesAndBadMappings() {
         assertThatThrownBy(() -> parser.parse(document("""
                   entity:
                     type: customer_kyc
-                    mode: change
+                    mode: replace
                     seal_on: start
                     mapping:
                       Full-Name: ${a}
@@ -80,6 +80,64 @@ class AplEntityBindingParserTest {
                 .satisfies(error -> assertThat(((BpmnValidationException) error).getIssues())
                         .extracting(issue -> issue.path())
                         .containsExactly("/metadata/entity/mapping", "/metadata/entity/result_variable"));
+    }
+
+    @Test
+    void compilesAChangeBindingWithItsApprovingSteps() {
+        EntityBindingMeta binding = parser.parse(change("reason: '${reason}'",
+                "approved_by: [{ node: review, accept: approve }]")).getEntityBinding();
+        assertThat(binding.mode()).isEqualTo(EntityBindingMeta.Mode.CHANGE);
+        assertThat(binding.resultVariable()).isEqualTo("customer");
+        assertThat(binding.reason()).isEqualTo("${reason}");
+        assertThat(binding.startsOnAnEntity()).isTrue();
+        assertThat(binding.approvingOutcome("review")).isEqualTo("approve");
+        assertThat(binding.approvingOutcome("done")).isNull();
+    }
+
+    @Test
+    void aChangeNeedsAReasonAndRealApprovingSteps() {
+        refusedAt("/metadata/entity/reason", "", "approved_by: [{ node: review, accept: approve }]");
+        refusedAt("/metadata/entity/reason", "reason: '${reason +}'",
+                "approved_by: [{ node: review, accept: approve }]");
+        refusedAt("/metadata/entity/approved_by", "reason: '${reason}'", "");
+        refusedAt("/metadata/entity/approved_by/0", "reason: '${reason}'",
+                "approved_by: [{ node: nowhere, accept: approve }]");
+        refusedAt("/metadata/entity/approved_by/0", "reason: '${reason}'",
+                "approved_by: [{ node: review, accept: maybe }]");
+    }
+
+    private void refusedAt(String path, String reason, String approvedBy) {
+        assertThatThrownBy(() -> parser.parse(change(reason, approvedBy))).as(path + " " + reason + approvedBy)
+                .isInstanceOfSatisfying(BpmnValidationException.class, error -> assertThat(error.getIssues())
+                        .extracting(issue -> issue.path()).anySatisfy(found -> assertThat(found).startsWith(path)));
+    }
+
+    private static byte[] change(String reason, String approvedBy) {
+        return """
+                version: abada.io/v1
+                metadata:
+                  key: kyc_change
+                  name: KYC change
+                  entity:
+                    type: customer_kyc
+                    mode: change
+                    result_variable: customer
+                    mapping: { country: "${new_country}" }
+                    %s
+                    %s
+                flow:
+                  entry: start
+                  nodes:
+                    - { id: start, type: webhook, next: review }
+                    - id: review
+                      type: human-input
+                      description: Review
+                      assignees: [kyc]
+                      outcomes:
+                        approve: { next: done }
+                        reject: { next: done }
+                    - { id: done, type: end }
+                """.formatted(reason, approvedBy).getBytes(StandardCharsets.UTF_8);
     }
 
     @Test

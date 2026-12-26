@@ -34,7 +34,7 @@ public class CallTargetService {
     /** A call to a process the project does not have, or inputs the child does not declare. */
     public static final String CALL_CODE = "ABADA-APL-CALL-001";
 
-    private static final String STARTS_ON_ENTITY = "', which starts on an entity (metadata.entity.mode: read)";
+    private static final String STARTS_ON_ENTITY = "', which starts on an entity (metadata.entity.mode)";
     private static final String READ_IN_CHILD = "Pass the business key as an input and read the entity in the called"
             + " process with an entity-attach node";
 
@@ -206,8 +206,8 @@ public class CallTargetService {
     private static boolean startsOnAnEntity(ProcessDefinitionEntity child) {
         if (DefinitionSchema.from(child.getSchemaType()) != DefinitionSchema.APL_NATIVE) return false;
         try {
-            return "read".equals(YAML.readTree(child.getBpmnXml()).path("metadata").path("entity").path("mode")
-                    .asText());
+            String mode = YAML.readTree(child.getBpmnXml()).path("metadata").path("entity").path("mode").asText();
+            return "read".equals(mode) || "change".equals(mode);
         } catch (IOException exception) {
             return false;
         }

@@ -173,7 +173,7 @@ class EntitySealingTest {
                 .hasMessageContaining("does not exist in this project");
         assertThatThrownBy(() -> deploy(source.replace("mode: create", "mode: change")))
                 .isInstanceOf(BpmnValidationException.class)
-                .hasMessageContaining("not available yet");
+                .hasMessageContaining("result_variable");
         // A process without metadata.entity deploys and runs as before: no type pinned, no entity.
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM entity_types WHERE project_id = ?", Integer.class,
                 projectId)).isZero();

@@ -1,0 +1,36 @@
+version: abada.io/v1
+metadata:
+  key: kyc_address_change
+  name: KYC address change
+  entity:
+    type: customer_kyc
+    mode: change
+    result_variable: customer
+    mapping:
+      address: ${new_address}
+      country: ${new_country}
+    reason: ${reason}
+    approved_by:
+      - { node: review, accept: approve }
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      next: propose
+    - id: propose
+      type: human-input
+      description: Enter the new address
+      loop: { max_iterations: 10 }
+      assignees: [kyc]
+      next: review
+    - id: review
+      type: human-input
+      description: Approve the new address
+      assignees: [kyc]
+      outcomes:
+        approve: { next: done }
+        correct: { next: propose }
+        reject: { next: done }
+    - id: done
+      type: end

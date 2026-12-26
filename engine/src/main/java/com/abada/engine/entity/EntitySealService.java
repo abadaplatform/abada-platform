@@ -39,17 +39,17 @@ public class EntitySealService {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final EntityBindingService bindings;
-    private final EntitySigningKeys keys;
+    private final EntityVersionWriter versions;
     private final PiiCipher pii;
     private final PersistenceService persistence;
     private final OutboxService outbox;
     private final ActivityHistoryService history;
     private final JdbcTemplate jdbc;
 
-    public EntitySealService(EntityBindingService bindings, EntitySigningKeys keys, PiiCipher pii,
+    public EntitySealService(EntityBindingService bindings, EntityVersionWriter versions, PiiCipher pii,
             PersistenceService persistence, OutboxService outbox, ActivityHistoryService history, JdbcTemplate jdbc) {
         this.bindings = bindings;
-        this.keys = keys;
+        this.versions = versions;
         this.pii = pii;
         this.persistence = persistence;
         this.outbox = outbox;
@@ -135,10 +135,6 @@ public class EntitySealService {
             field.put("instance_id", instance.getId());
         }
 
-        String canonical = CanonicalJson.write(content);
-        String contentSha = CanonicalJson.sha256(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        String chainSha = EntityChain.chainSha256(entityId, 1, contentSha, null);
-        EntitySigningKeys.Signed signature = keys.sign(EntityChain.signedBytes(chainSha));
         String actor = instance.getStartedBy() == null ? "system" : instance.getStartedBy();
         Timestamp at = Timestamp.from(now);
 
@@ -149,12 +145,9 @@ public class EntitySealService {
             jdbc.update("INSERT INTO entity_data_keys (entity_id, project_id, dek_enc, created_at) VALUES (?, ?, ?, ?)",
                     entityId, projectId, protectedData.wrappedKey(), at);
         }
-        jdbc.update("INSERT INTO entity_versions (entity_id, version, project_id, type_key, type_version,"
-                + " content_json, content_format, content_sha256, prev_chain_sha256, chain_sha256, signature, key_id,"
-                + " source_instance_id, committed_by, committed_at, valid_from)"
-                + " VALUES (?, 1, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)", entityId, projectId,
-                binding.typeKey(), binding.typeVersion(), canonical, EntityChain.CONTENT_FORMAT, contentSha, chainSha,
-                signature.signature(), signature.keyId(), instance.getId(), actor, at, at);
+        EntityVersionWriter.Written written = versions.write(new EntityVersionWriter.Version(entityId, projectId,
+                binding.typeKey(), binding.typeVersion(), 1, content, null, instance.getId(), null, null, actor, now));
+        String chainSha = written.chainSha256();
         jdbc.update("INSERT INTO entity_links (project_id, entity_id, version, instance_id, activity_id, role,"
                 + " attached_at) VALUES (?, ?, 1, ?, NULL, 'CREATED_BY', ?)", projectId, entityId, instance.getId(), at);
 
@@ -166,7 +159,7 @@ public class EntitySealService {
         event.put("businessKey", businessKey);
         event.put("version", 1);
         event.put("chainSha256", chainSha);
-        event.put("keyId", signature.keyId());
+        event.put("keyId", written.keyId());
         event.put("processInstanceId", instance.getId());
         event.put("processKey", instance.getDefinition().getId());
         outbox.enqueue(CREATED_EVENT, "entity", entityId, projectId, event);
@@ -199,8 +192,12 @@ public class EntitySealService {
 
     /** The pinned type as stored, for {@link EntityDataValidator}. */
     JsonNode typeTree(String projectId, EntityBindingService.Binding binding) {
+        return typeTree(projectId, binding.typeKey(), binding.typeVersion());
+    }
+
+    JsonNode typeTree(String projectId, String typeKey, int typeVersion) {
         String json = jdbc.queryForObject("SELECT schema_json FROM entity_types WHERE project_id = ? AND type_key = ?"
-                + " AND version = ?", String.class, projectId, binding.typeKey(), binding.typeVersion());
+                + " AND version = ?", String.class, projectId, typeKey, typeVersion);
         try {
             return JSON.readTree(json);
         } catch (java.io.IOException exception) {
@@ -303,7 +300,7 @@ public class EntitySealService {
         return field.items() != null && containsPii(field.items());
     }
 
-    private static ObjectNode system(ProcessInstance instance, ProcessDefinitionEntity deployment, Instant now) {
+    static ObjectNode system(ProcessInstance instance, ProcessDefinitionEntity deployment, Instant now) {
         ObjectNode system = JSON.createObjectNode();
         system.put("instance_id", instance.getId());
         system.put("root_instance_id", instance.getRootInstanceId());

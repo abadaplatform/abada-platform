@@ -88,7 +88,7 @@ public final class ReplayRunner {
         Double confidence = null;
 
         EntityBindingMeta binding = definition.getEntityBinding();
-        if (binding != null && binding.mode() == EntityBindingMeta.Mode.READ) {
+        if (binding != null && binding.startsOnAnEntity()) {
             String refused = null;
             if (startKey.isEmpty()) {
                 refused = "the original instance did not start on an entity of type '" + binding.typeKey() + "'";

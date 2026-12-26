@@ -2,6 +2,7 @@ package com.abada.engine.forms;
 
 import com.abada.engine.bpmn.compatibility.BpmnValidationIssue;
 import com.abada.engine.bpmn.compatibility.ValidationSeverity;
+import com.abada.engine.core.model.EntityBindingMeta;
 import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.core.model.TaskMeta;
 import com.abada.engine.entity.EntityTypeService;
@@ -15,10 +16,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -39,7 +42,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>A form linked to an Entity Type is pinned with the entity's rules added
  * ({@link FormEntityLink}), so editing the type changes nothing for open tasks
- * either.
+ * either. In a process that changes an entity, such a form keeps only the linked
+ * fields the type lets that process change.
  */
 @Service
 public class FormSnapshotService {
@@ -100,6 +104,8 @@ public class FormSnapshotService {
             try {
                 FormEntityLink.Result linked = FormEntityLink.resolve(json.readTree(form.getContent()),
                         key -> documents.computeIfAbsent(key, type -> types.document(projectId, type)).orElse(null));
+                Set<String> allowed = changeable(definition, documents);
+                if (allowed != null) linked = FormEntityLink.restrict(linked, allowed);
                 for (FormEntityLink.Problem problem : linked.problems()) {
                     errors.add(issue(LINK_CODE, ValidationSeverity.ERROR, task.getId(),
                             "form '" + formKey + "': " + problem.message(),
@@ -128,6 +134,25 @@ public class FormSnapshotService {
                     form.getSha256(), schema));
         }
         return new Resolution(snapshots, links, errors, warnings);
+    }
+
+    /**
+     * The fields a process in change mode may touch, or null when that restricts nothing: another mode, a
+     * form of another type, or a process the type does not list (which refuses the deployment anyway).
+     */
+    private static Set<String> changeable(ParsedProcessDefinition definition,
+            Map<String, Optional<JsonNode>> documents) {
+        EntityBindingMeta binding = definition.getEntityBinding();
+        if (binding == null || binding.mode() != EntityBindingMeta.Mode.CHANGE) return null;
+        JsonNode type = documents.getOrDefault(binding.typeKey(), Optional.empty()).orElse(null);
+        if (type == null) return null;
+        for (JsonNode process : type.path("change").path("processes")) {
+            if (!definition.getId().equals(process.path("key").asText())) continue;
+            Set<String> fields = new HashSet<>();
+            process.path("fields").forEach(field -> fields.add(field.asText()));
+            return fields;
+        }
+        return null;
     }
 
     /** JSON for the definition column; null when the definition pins no form. */

@@ -65,24 +65,27 @@ public class InstanceEntityService {
      * @param entity the sealed entity, null in every other state
      * @param fields the draft's fields, empty once sealed (read the version instead)
      * @param attached the entity versions the instance read, oldest first, in every state
+     * @param change the change this instance proposes to an existing entity, null for other processes
      */
     public record InstanceEntity(State state, String typeKey, Integer typeVersion, String businessKey,
             EntityReader.EntitySummary entity, List<DraftField> fields,
-            List<EntityAttachService.AttachedEntity> attached) {}
+            List<EntityAttachService.AttachedEntity> attached, EntityChangeService.ChangeView change) {}
 
     private final EntityBindingService bindings;
     private final EntitySealService seals;
     private final EntityReader entities;
     private final PersistenceService persistence;
     private final EntityAttachService attachments;
+    private final EntityChangeService changes;
 
     public InstanceEntityService(EntityBindingService bindings, EntitySealService seals, EntityReader entities,
-            PersistenceService persistence, EntityAttachService attachments) {
+            PersistenceService persistence, EntityAttachService attachments, EntityChangeService changes) {
         this.bindings = bindings;
         this.seals = seals;
         this.entities = entities;
         this.persistence = persistence;
         this.attachments = attachments;
+        this.changes = changes;
     }
 
     public InstanceEntity read(ProcessInstance instance, boolean revealPii) {
@@ -92,18 +95,21 @@ public class InstanceEntityService {
                 : bindings.fromJson(deployment.getEntityBinding());
         String projectId = instance.getProjectId();
         var attached = attachments.attached(projectId, instance.getId());
-        if (binding == null) return new InstanceEntity(State.NONE, null, null, null, null, List.of(), attached);
+        if (binding == null || binding.changes()) {
+            return new InstanceEntity(State.NONE, null, null, null, null, List.of(), attached,
+                    binding == null ? null : changes.ofInstance(instance, revealPii).orElse(null));
+        }
 
         if (instance.isCompleted()) {
             var sealed = entities.createdBy(projectId, instance.getId());
             if (sealed.isPresent()) {
                 return new InstanceEntity(State.SEALED, binding.typeKey(), binding.typeVersion(),
-                        sealed.get().businessKey(), sealed.get(), List.of(), attached);
+                        sealed.get().businessKey(), sealed.get(), List.of(), attached, null);
             }
         }
         if (ended(instance.getStatus())) {
             return new InstanceEntity(State.NOT_CREATED, binding.typeKey(), binding.typeVersion(), null, null,
-                    List.of(), attached);
+                    List.of(), attached, null);
         }
 
         EntityBindingService.PinnedType type = bindings.pinned(projectId, binding.typeKey(), binding.typeVersion());
@@ -121,7 +127,7 @@ public class InstanceEntityService {
             }
         }
         return new InstanceEntity(State.DRAFT, binding.typeKey(), binding.typeVersion(),
-                keyPreview(type.document().businessKey(), values, instance), null, fields, attached);
+                keyPreview(type.document().businessKey(), values, instance), null, fields, attached, null);
     }
 
     private static DraftField draft(JsonNode declared, EntityTypeDocument type, String expression,
