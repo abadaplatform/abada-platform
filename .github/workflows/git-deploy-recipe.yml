@@ -8,12 +8,14 @@ on:
       - "engine/**"
       - "scripts/ci/**"
       - ".github/workflows/git-deploy-recipe.yml"
+      - ".github/actions/maven-wrapper/**"
   push:
     branches: ["dev"]
     paths:
       - "engine/**"
       - "scripts/ci/**"
       - ".github/workflows/git-deploy-recipe.yml"
+      - ".github/actions/maven-wrapper/**"
 
 permissions:
   contents: read
@@ -44,6 +46,8 @@ jobs:
           java-version: "21"
           distribution: temurin
           cache: maven
+      - name: Fetch Maven
+        uses: ./.github/actions/maven-wrapper
       - name: Build the engine
         working-directory: engine
         run: ./mvnw -q -DskipTests package
@@ -77,4 +81,10 @@ jobs:
         run: scripts/ci/test-git-deploy-recipe.sh
       - name: Engine log
         if: failure()
-        run: tail -n 300 "$RUNNER_TEMP/engine.log"
+        # The log only exists once the engine has started; an earlier failure leaves none.
+        run: |
+          if [ -f "$RUNNER_TEMP/engine.log" ]; then
+            tail -n 300 "$RUNNER_TEMP/engine.log"
+          else
+            echo "The engine was not started, so there is no engine log."
+          fi

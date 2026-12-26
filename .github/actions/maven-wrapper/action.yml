@@ -1,0 +1,24 @@
+name: Fetch the Maven wrapper distribution
+description: >
+  Restores the Maven distribution that engine/mvnw uses from the Actions cache
+  and, on a cache miss, downloads it with retries. A single failed download from
+  Maven Central otherwise fails the whole job ("wget: Failed to fetch
+  .../apache-maven-3.9.9-bin.zip"), as it did on dev on 2026-12-26.
+
+runs:
+  using: composite
+  steps:
+    - name: Cache the Maven distribution
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/wrapper
+        key: maven-wrapper-${{ runner.os }}-${{ hashFiles('engine/.mvn/wrapper/maven-wrapper.properties') }}
+    - name: Download Maven, retrying a failed download
+      shell: bash
+      run: |
+        for attempt in 1 2 3 4; do
+          if engine/mvnw -q --version > /dev/null; then exit 0; fi
+          echo "Maven download failed (attempt $attempt of 4), retrying"
+          sleep $((attempt * 15))
+        done
+        engine/mvnw --version

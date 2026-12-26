@@ -27,6 +27,8 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
+      - name: Fetch Maven
+        uses: ./.github/actions/maven-wrapper
       # Step 3: Set up Maven
       - name: Validate generated OpenAPI v1 contract
         working-directory: engine
@@ -70,6 +72,8 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
+      - name: Fetch Maven
+        uses: ./.github/actions/maven-wrapper
       - name: Test Java worker SDK
         run: engine/mvnw -f sdk/java/pom.xml verify
 
@@ -83,6 +87,8 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
+      - name: Fetch Maven
+        uses: ./.github/actions/maven-wrapper
       # The worker is built against the SDK of the same version (the SDK's own tests run in java-worker-sdk).
       - name: Install Java worker SDK
         run: engine/mvnw -f sdk/java/pom.xml -DskipTests install
