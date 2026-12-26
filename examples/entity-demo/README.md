@@ -2,7 +2,8 @@
 
 A process that builds a **customer file** in front of you, then signs it. No
 agent, no model key and no external worker: two human tasks and one decision
-table. A second process then **reads** that file to handle a complaint.
+table. A second process then **reads** that file to handle a complaint, and a third
+**changes** it, with the approval of someone else.
 
 | File | What it is |
 | --- | --- |
@@ -11,6 +12,8 @@ table. A second process then **reads** that file to handle a complaint.
 | `forms/customer-identity.json` | The form of the first task, linked to the type: its three fields fill the entity without a mapping |
 | `processes/customer-complaint.apl.yaml` | A process that attaches the sealed file, read only |
 | `forms/complaint.json` | The form that asks for the key of the file |
+| `processes/customer-update.apl.yaml` | A process that proposes a change of the sealed file; `change.processes` in the type says which fields it may touch |
+| `forms/customer-update.json` | Its form, linked to the type: it opens with the values of today |
 
 ## Run it
 
@@ -41,6 +44,28 @@ customer file you can still drag in.
 
 With a key that does not exist, the step stops with the incident **Entity not
 attached**: correct `customer_ref`, then retry.
+
+## Change it, with an approval
+
+You need two accounts: the person who asks for a change cannot approve it. Both
+are members of the project, in the `abada-task-user` group (`alice` and `bob`
+in the local setup).
+
+1. Open **Customer update demo** and **Deploy** it. A warning says that the form
+   leaves out `country`: the type does not let this process change it.
+2. In **Operations → Entities**, select the file, then **Propose a change** →
+   **Customer update demo**. The file stays at version 1 meanwhile, and no other
+   change can start on it.
+3. In **Task Inbox**, complete **Enter the new values**. The form opens with the
+   name and the income of today: change the income, and say why.
+4. Open **Approve the change** with the same account: the values are compared, and
+   **approve** is disabled. With the second account, claim it and approve.
+5. Back in **Entities**, the file is at version 2: what changed, why, who approved,
+   and every earlier version. **Verify** checks the whole chain.
+
+`sensitive_fields_need` is 1 here so that two accounts are enough. Without that
+line, a change of `monthly_income` needs two approvals, and the process a second
+approving step.
 
 ## Notes
 
