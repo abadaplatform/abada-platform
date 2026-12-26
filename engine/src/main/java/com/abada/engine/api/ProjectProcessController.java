@@ -67,7 +67,7 @@ public class ProjectProcessController {
 
     /**
      * Starts an instance. {@code entityKey} names the Business Entity a process
-     * declared {@code metadata.entity.mode: read} starts on.
+     * declared {@code metadata.entity.mode: read} or {@code change} starts on.
      */
     @PostMapping("/processes/{processKey}/start")
     public ResponseEntity<ProcessStartResponse> start(@PathVariable String projectId,

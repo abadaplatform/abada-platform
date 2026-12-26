@@ -233,7 +233,7 @@ public class TaskController {
                 decision.fingerprint(taskId, context.getUsername()),
                 new TypeReference<TaskActionResponse>() {}, () -> {
                     toolApprovals.decideTask(taskId, context.getUsername(), context.getGroups(), decision.outcome(),
-                            decision.comment(), decision.variablesOrEmpty());
+                            decision.comment(), decision.variablesOrEmpty(), decision.entityChange());
                     return new TaskActionResponse("Decided", taskId);
                 });
         return ResponseEntity.ok(response);

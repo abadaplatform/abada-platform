@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { EngineAPI, EntitySummaryDTO } from '@/api/engine';
+import { EntityChanges } from './EntityChanges';
 import { EntityDetail } from './EntityDetail';
 import { formatWhen } from './entityFormat';
 
@@ -13,8 +14,8 @@ interface EntitiesPanelProps {
 /**
  * The Business Entities of a project (ADR-004, B2): the entities its processes
  * sealed, each with its data, where every field came from, the instance that
- * produced it and an integrity check the engine recomputes. Read-only: an
- * entity changes only through a change request (B4).
+ * produced it and an integrity check the engine recomputes. Nothing is edited
+ * here: a change starts a process that proposes it to other people.
  */
 export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenInstance }) => {
   const [entities, setEntities] = useState<EntitySummaryDTO[]>([]);
@@ -33,6 +34,14 @@ export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenI
       .catch((cause) => { if (live) setError(cause instanceof Error ? cause.message : 'Entities could not be loaded'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
+  }, [projectId]);
+
+  /** Re-reads one entity after a change was opened on it. */
+  const refresh = useCallback(async (id: string) => {
+    if (!projectId) return;
+    const found = await EngineAPI.getEntities(projectId);
+    setEntities(found);
+    setSelected((current) => (current?.id === id ? found.find((entity) => entity.id === id) ?? current : current));
   }, [projectId]);
 
   const types = useMemo(() => [...new Set(entities.map((entity) => entity.typeKey))].sort(), [entities]);
@@ -80,7 +89,8 @@ export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenI
                   selected?.id === entity.id ? 'bg-mocha' : ''}`}>
                 <span className="font-mono text-xs text-linen">{entity.businessKey}</span>
                 <span className="text-[11px] text-sand">
-                  {entity.typeKey} · v{entity.headVersion} · {entity.status.toLowerCase()} · {formatWhen(entity.createdAt)}
+                  {entity.typeKey} · v{entity.headVersion} · {entity.status.toLowerCase()}
+                  {entity.openChangeRequestId ? ' · change in progress' : ''} · {formatWhen(entity.updatedAt)}
                 </span>
               </button>
             </li>
@@ -90,7 +100,10 @@ export const EntitiesPanel: React.FC<EntitiesPanelProps> = ({ projectId, onOpenI
         <section aria-label="Entity" className="min-h-0 overflow-y-auto rounded-panel border border-hairline p-3">
           {!selected && <p className="text-xs text-sand">Select an entity to see its data and where it came from.</p>}
           {selected && (
-            <EntityDetail key={selected.id} projectId={projectId} entity={selected} onOpenInstance={onOpenInstance} />
+            <EntityDetail key={selected.id} projectId={projectId} entity={selected} onOpenInstance={onOpenInstance}>
+              <EntityChanges projectId={projectId} entity={selected}
+                onOpenInstance={onOpenInstance} onChanged={() => void refresh(selected.id)} />
+            </EntityDetail>
           )}
         </section>
       </div>

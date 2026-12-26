@@ -17,8 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Reads and verifies Business Entities (ADR-004, task B2). There is no write
- * path here: entities are created by sealing and, from B4, changed by change
- * requests only.
+ * path here: entities are created by sealing and changed by change requests
+ * ({@link EntityChangeService}) only.
  *
  * <p>Verification recomputes every version from what is stored: the RFC 8785
  * hash of its content, the chain link to the previous version and the
@@ -34,11 +34,12 @@ public class EntityReader {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public record EntitySummary(String id, String projectId, String typeKey, String businessKey, String status,
-            int headVersion, String createdByInstanceId, Instant createdAt, Instant updatedAt) {}
+            int headVersion, String createdByInstanceId, Instant createdAt, Instant updatedAt,
+            String openChangeRequestId) {}
 
     public record EntityVersion(String entityId, int version, String typeKey, int typeVersion, JsonNode content,
             String contentSha256, String prevChainSha256, String chainSha256, String signature, String keyId,
-            String sourceInstanceId, String committedBy, Instant committedAt) {}
+            String sourceInstanceId, String committedBy, Instant committedAt, String changeRequestId, String reason) {}
 
     public record VersionCheck(int version, boolean contentIntact, boolean chainIntact, boolean signatureValid,
             String keyId) {}
@@ -58,7 +59,7 @@ public class EntityReader {
 
     public List<EntitySummary> list(String projectId, String typeKey, String businessKey, int page, int size) {
         StringBuilder sql = new StringBuilder("SELECT id, project_id, type_key, business_key, status, head_version,"
-                + " created_by_instance_id, created_at, updated_at FROM entities WHERE project_id = ?");
+                + " created_by_instance_id, created_at, updated_at, open_change_request_id FROM entities WHERE project_id = ?");
         List<Object> args = new ArrayList<>(List.of(projectId));
         if (typeKey != null && !typeKey.isBlank()) {
             sql.append(" AND type_key = ?");
@@ -76,14 +77,14 @@ public class EntityReader {
 
     public Optional<EntitySummary> find(String projectId, String entityId) {
         return jdbc.query("SELECT id, project_id, type_key, business_key, status, head_version,"
-                + " created_by_instance_id, created_at, updated_at FROM entities WHERE project_id = ? AND id = ?",
+                + " created_by_instance_id, created_at, updated_at, open_change_request_id FROM entities WHERE project_id = ? AND id = ?",
                 (row, index) -> summary(row), projectId, entityId).stream().findFirst();
     }
 
     /** The entity an instance sealed, when it did. */
     public Optional<EntitySummary> createdBy(String projectId, String instanceId) {
         return jdbc.query("SELECT id, project_id, type_key, business_key, status, head_version,"
-                + " created_by_instance_id, created_at, updated_at FROM entities WHERE project_id = ?"
+                + " created_by_instance_id, created_at, updated_at, open_change_request_id FROM entities WHERE project_id = ?"
                 + " AND created_by_instance_id = ?",
                 (row, index) -> summary(row), projectId, instanceId).stream().findFirst();
     }
@@ -94,13 +95,15 @@ public class EntityReader {
      */
     public Optional<EntityVersion> version(String projectId, String entityId, int version, boolean revealPii) {
         return jdbc.query("SELECT entity_id, version, type_key, type_version, content_json, content_sha256,"
-                + " prev_chain_sha256, chain_sha256, signature, key_id, source_instance_id, committed_by, committed_at"
+                + " prev_chain_sha256, chain_sha256, signature, key_id, source_instance_id, committed_by, committed_at,"
+                + " change_request_id, reason"
                 + " FROM entity_versions WHERE project_id = ? AND entity_id = ? AND version = ?", (row, index) -> {
                     JsonNode content = read(row.getString(5));
                     if (revealPii) content = reveal(entityId, content);
                     return new EntityVersion(row.getString(1), row.getInt(2), row.getString(3), row.getInt(4), content,
                             row.getString(6), row.getString(7), row.getString(8), row.getString(9), row.getString(10),
-                            row.getString(11), row.getString(12), row.getTimestamp(13).toInstant());
+                            row.getString(11), row.getString(12), row.getTimestamp(13).toInstant(), row.getString(14),
+                            row.getString(15));
                 }, projectId, entityId, version).stream().findFirst();
     }
 
@@ -197,6 +200,6 @@ public class EntityReader {
     private static EntitySummary summary(java.sql.ResultSet row) throws java.sql.SQLException {
         return new EntitySummary(row.getString(1), row.getString(2), row.getString(3), row.getString(4),
                 row.getString(5), row.getInt(6), row.getString(7), row.getTimestamp(8).toInstant(),
-                row.getTimestamp(9).toInstant());
+                row.getTimestamp(9).toInstant(), row.getString(10));
     }
 }

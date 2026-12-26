@@ -109,7 +109,11 @@ public record TaskDetailsDto(
     String kind,
     @Schema(description = "The proposed tool call a TOOL_APPROVAL task decides (null for other tasks)")
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    ToolApprovalDto toolApproval
+    ToolApprovalDto toolApproval,
+    @Schema(description = "True when the task belongs to a process that changes a Business Entity: "
+        + "read the change with GET .../tasks/{id}/entity-change (absent for other tasks)")
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    Boolean entityChange
 ) {
     public static TaskDetailsDto from(
         TaskInstance task,
@@ -190,7 +194,9 @@ public record TaskDetailsDto(
             variables,
             outcomes,
             task.getKind(),
-            task.isToolApproval() ? toolApproval : null
+            task.isToolApproval() ? toolApproval : null,
+            !task.isToolApproval() && processInstance != null && processInstance.getDefinition() != null
+                && com.abada.engine.entity.EntityChangeService.changes(processInstance) ? true : null
         );
     }
 }

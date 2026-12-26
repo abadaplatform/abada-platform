@@ -907,8 +907,8 @@ public class ProcessInstance {
     }
 
     /** Attaches the entity the instance starts on, before it advances. Throws when it cannot be attached. */
-    public void attachEntityAtStart(EntityBindingMeta binding, String businessKey) {
-        attachEntity(null, binding.typeKey(), businessKey, binding.resultVariable());
+    public EntityAttacher.Attached attachEntityAtStart(EntityBindingMeta binding, String businessKey) {
+        return attachEntity(null, binding.typeKey(), businessKey, binding.resultVariable());
     }
 
     /** @return why the node's entity could not be attached, or null once it is */
@@ -930,10 +930,12 @@ public class ProcessInstance {
         }
     }
 
-    private void attachEntity(String activityId, String typeKey, String businessKey, String resultVariable) {
+    private EntityAttacher.Attached attachEntity(String activityId, String typeKey, String businessKey,
+            String resultVariable) {
         EntityAttacher.Attached attached = entityAttacher.attach(typeKey, businessKey);
         variables.put(resultVariable, attached.value());
         entityReads.add(new EntityRead(activityId, attached));
+        return attached;
     }
 
     /** Returns and clears the entity versions read by this command. */

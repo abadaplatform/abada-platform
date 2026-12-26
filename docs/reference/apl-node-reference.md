@@ -406,7 +406,9 @@ shows which one.
 **When to use it.** When a process needs a signed record another process
 produced: a complaint that needs the customer file, a loan that needs the KYC.
 When the whole process is about one entity, declare `metadata.entity` with
-`mode: read` instead and give the key at start.
+`mode: read` instead and give the key at start. To change an entity, use
+`mode: change` there: this node only reads
+([Changing an entity](business-entities.md#changing-an-entity)).
 
 **BPMN equivalent.** None; in BPMN this is a service task calling a registry.
 

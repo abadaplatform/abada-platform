@@ -11,3 +11,13 @@ fields:
   - { name: monthly_income, type: number, minimum: 0, classification: sensitive }
   - { name: risk_level,     type: enum, enum: [low, medium, high], required: true }
   - { name: decision,       type: enum, enum: [approve, reject], required: true }
+change:
+  defaults:
+    # The person who asks for a change, or who enters its values, cannot approve it.
+    approvals: { min: 1, four_eyes: true }
+    # Two by default. One here, so the demo works with two accounts.
+    sensitive_fields_need: 1
+  processes:
+    - key: customer_update_demo
+      description: The customer reports a new name or income
+      fields: [full_name, monthly_income]

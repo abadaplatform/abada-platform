@@ -1,0 +1,49 @@
+version: abada.io/v1
+
+metadata:
+  key: customer_update_demo
+  name: Customer update demo
+  description: Changes the name or the income of a signed customer file, once someone else approves
+  variables:
+    - { name: full_name, type: string, sensitive: true }
+    - { name: monthly_income, type: number }
+    - { name: reason, type: string }
+  entity:
+    type: customer_file
+    mode: change
+    result_variable: customer
+    # No mapping: the form customer-update is linked to customer_file.
+    reason: ${reason}
+    approved_by:
+      - { node: review, accept: approve }
+
+flow:
+  entry: start
+  nodes:
+    - id: start
+      type: webhook
+      name: Change asked
+      next: propose
+
+    - id: propose
+      type: human-input
+      name: Enter the new values
+      description: Change only what is new; the rest stays as it is
+      assignees: [abada-task-user]
+      formKey: customer-update
+      loop: { max_iterations: 5 }
+      next: review
+
+    - id: review
+      type: human-input
+      name: Approve the change
+      description: Compare the values, then approve, send back or reject
+      assignees: [abada-task-user]
+      outcomes:
+        approve: { next: done }
+        correct: { next: propose, comment: required }
+        reject: { next: done, comment: required }
+
+    - id: done
+      type: end
+      name: Change closed

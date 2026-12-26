@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { EngineAPI, EntitySummaryDTO, EntityVerificationDTO, EntityVersionDTO } from '@/api/engine';
+import { EngineAPI, EntityDiffDTO, EntitySummaryDTO, EntityVerificationDTO, EntityVersionDTO } from '@/api/engine';
 import { JsonViewer } from '@/components/json/JsonViewer';
 import { EntityStateBadge } from './EntityStateBadge';
 import { EntityValue } from './EntityValue';
 import { formatWhen } from './entityFormat';
+import { ValueChange } from './EntityChangeCard';
 
 const SYSTEM_LABELS: [string, string][] = [
   ['process_key', 'Process'], ['process_version', 'Process version'], ['instance_id', 'Instance'],
@@ -14,8 +15,8 @@ const SYSTEM_LABELS: [string, string][] = [
 /**
  * One sealed Business Entity: its data, where every field came from, the
  * instance that produced it and an integrity check the engine recomputes.
- * Mount it with the entity id as `key`: it loads its version once. `version`
- * shows an earlier version than the current one, such as the one an instance read.
+ * Mount it with the entity id as `key`. `version` pins it to one version, such as
+ * the one an instance read; otherwise the reader picks among all of them.
  */
 export const EntityDetail: React.FC<{
   projectId: string;
@@ -24,7 +25,12 @@ export const EntityDetail: React.FC<{
   version?: number;
   /** Opens the instance that sealed the entity; leave out when already there. */
   onOpenInstance?: (instanceId: string) => void;
-}> = ({ projectId, entity, version: shownVersion = entity.headVersion, onOpenInstance }) => {
+  /** Shown after the data and before the technical part, such as the changes of the entity. */
+  children?: React.ReactNode;
+}> = ({ projectId, entity, version: pinnedVersion, onOpenInstance, children }) => {
+  const [picked, setPicked] = useState<number | null>(null);
+  const shownVersion = pinnedVersion ?? picked ?? entity.headVersion;
+  const [diff, setDiff] = useState<EntityDiffDTO | null>(null);
   const [version, setVersion] = useState<EntityVersionDTO | null>(null);
   const [versionError, setVersionError] = useState<string | null>(null);
   const [verification, setVerification] = useState<EntityVerificationDTO | null>(null);
@@ -35,8 +41,16 @@ export const EntityDetail: React.FC<{
     EngineAPI.getEntityVersion(projectId, entity.id, shownVersion)
       .then((found) => { if (live) { setVersion(found); setVersionError(null); } })
       .catch((cause) => { if (live) setVersionError(cause instanceof Error ? cause.message : 'The entity could not be loaded'); });
+    setDiff(null);
+    if (shownVersion > 1) {
+      // The version itself is what matters: without the comparison the screen still shows it.
+      EngineAPI.getEntityDiff(projectId, entity.id, shownVersion - 1, shownVersion)
+        .then((found) => { if (live) setDiff(found); }).catch(() => undefined);
+    }
     return () => { live = false; };
   }, [projectId, entity.id, shownVersion]);
+
+  const change = version?.content.change;
 
   const verify = useCallback(async () => {
     setVerifying(true);
@@ -60,10 +74,22 @@ export const EntityDetail: React.FC<{
           </div>
           <p className="text-[11px] text-sand">
             {entity.typeKey}{version ? ` (type v${version.typeVersion})` : ''} · version {shownVersion}
-            {version ? ` · sealed by ${version.committedBy}` : ''}
+            {shownVersion < entity.headVersion ? ` of ${entity.headVersion}` : ''}
+            {version ? ` · ${change ? 'change asked' : 'sealed'} by ${version.committedBy}` : ''}
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {pinnedVersion === undefined && entity.headVersion > 1 && (
+            <label className="flex items-center gap-1 text-[11px] text-sand">
+              Version
+              <select aria-label="Entity version" value={shownVersion} onChange={(event) => setPicked(Number(event.target.value))}
+                className="rounded-control border border-hairline bg-charcoal px-1.5 py-1 text-[11px] text-linen">
+                {Array.from({ length: entity.headVersion }, (_, index) => entity.headVersion - index).map((number) => (
+                  <option key={number} value={number}>{number}{number === entity.headVersion ? ' (current)' : ''}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {entity.createdByInstanceId && onOpenInstance && (
             <button type="button" onClick={() => onOpenInstance(entity.createdByInstanceId as string)}
               className="flex items-center gap-1 rounded-control border border-hairline px-2 py-1 text-[11px] text-sand hover:border-hairline-strong hover:text-linen">
@@ -99,6 +125,26 @@ export const EntityDetail: React.FC<{
       {!version && !versionError && <p className="text-xs text-sand">Loading…</p>}
       {version && (
         <>
+          {change && (
+            <section aria-label="What changed" className="rounded-control border border-hairline px-3 py-2 text-xs">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-sand">What changed since version {shownVersion - 1}</h4>
+              <p className="mt-1 text-linen">{change.reason}</p>
+              {diff && diff.changes.map((field) => (
+                <div key={field.name} className="mt-1.5 grid grid-cols-[minmax(80px,1fr)_3fr] gap-2 font-mono">
+                  <span className="text-sand" title={field.label ?? undefined}>{field.name}</span>
+                  <ValueChange before={field.before} after={field.after} />
+                </div>
+              ))}
+              <p className="mt-2 text-[11px] text-sand">
+                Approved by {change.approved_by.map((approval) => approval.user).join(', ')} · process{' '}
+                <span className="font-mono">{change.process}</span>
+                {version.sourceInstanceId && onOpenInstance && (
+                  <> · <button type="button" className="underline hover:text-linen"
+                    onClick={() => onOpenInstance(version.sourceInstanceId as string)}>open its instance</button></>
+                )}
+              </p>
+            </section>
+          )}
           <table className="w-full text-xs">
             <caption className="mb-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sand">Data</caption>
             <thead>
@@ -122,7 +168,13 @@ export const EntityDetail: React.FC<{
               ))}
             </tbody>
           </table>
+        </>
+      )}
 
+      {children}
+
+      {version && (
+        <>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             {SYSTEM_LABELS.map(([key, label]) => {
               const value = version.content.system?.[key];

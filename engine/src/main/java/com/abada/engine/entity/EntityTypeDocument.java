@@ -78,6 +78,12 @@ public record EntityTypeDocument(String key, String name, String description, St
             enumValues = enumValues == null ? List.of() : List.copyOf(enumValues);
             fields = fields == null ? List.of() : List.copyOf(fields);
         }
+
+        /** Whether the field, or anything inside it, is {@code sensitive}: changing it may need more approvals. */
+        public boolean sensitive() {
+            return classification == Classification.SENSITIVE || fields.stream().anyMatch(Field::sensitive)
+                    || items != null && items.sensitive();
+        }
     }
 
     /** A business-key template part: literal text, a field, or the sequence. */
@@ -151,6 +157,19 @@ public record EntityTypeDocument(String key, String name, String description, St
     /** True when a YAML tree declares itself an Entity Type ({@code kind: EntityType}). */
     public static boolean declaresEntityType(JsonNode root) {
         return root != null && root.isObject() && KIND.equals(root.path("kind").asText(null));
+    }
+
+    /** The change process with this key, or null when the type does not list it. */
+    public ChangeProcess changeProcess(String processKey) {
+        return change.processes().stream().filter(process -> process.key().equals(processKey)).findFirst()
+                .orElse(null);
+    }
+
+    /** How many people must approve a change of these fields by this process. */
+    public int approvalsNeeded(ChangeProcess process, java.util.Collection<String> changed) {
+        boolean sensitive = changed.stream().map(this::field).anyMatch(field -> field != null && field.sensitive());
+        return sensitive ? Math.max(process.approvals().min(), change.sensitiveFieldsNeed())
+                : process.approvals().min();
     }
 
     /** The declared field by top-level name, or null. */

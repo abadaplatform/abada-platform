@@ -10,8 +10,12 @@ import java.util.Map;
  *        at most 4 000 characters, written to {@code <task>_comment}
  * @param variables optional extra process variables (not the engine-written
  *        {@code <task>_outcome} / {@code <task>_comment})
+ * @param entityChange optional, for a task that approves an entity change: the
+ *        {@code digest} of the change the reviewer saw. The decision is refused
+ *        when the proposed values are no longer those.
  */
-public record TaskDecisionRequest(String outcome, String comment, Map<String, Object> variables) {
+public record TaskDecisionRequest(String outcome, String comment, Map<String, Object> variables,
+        String entityChange) {
 
     public Map<String, Object> variablesOrEmpty() {
         return variables == null ? Map.of() : variables;
@@ -22,10 +26,14 @@ public record TaskDecisionRequest(String outcome, String comment, Map<String, Ob
      * the comment, never the comment text itself.
      */
     public Map<String, Object> fingerprint(String taskId, String user) {
-        return Map.of("taskId", taskId, "user", user == null ? "" : user,
+        Map<String, Object> fingerprint = new java.util.HashMap<>(Map.of("taskId", taskId,
+                "user", user == null ? "" : user,
                 "outcome", outcome == null ? "" : outcome,
                 "comment", comment == null ? "" : sha256(comment),
-                "variables", variablesOrEmpty());
+                "variables", variablesOrEmpty()));
+        // Only when given, so keys used before it existed still match.
+        if (entityChange != null) fingerprint.put("entityChange", entityChange);
+        return fingerprint;
     }
 
     private static String sha256(String value) {

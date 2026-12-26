@@ -1,6 +1,6 @@
 # ADR-004: Business Entities — versioned, signed results of governed processes
 
-- Status: **Accepted (design); not implemented**
+- Status: **Accepted**; B1 to B4 implemented, B5 (compliance) not implemented
 - Date: 2026-12-05
 - Target: Business Entities track (B0–B5), after M6; see
   `development/business-entities-task-specs.md`

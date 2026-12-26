@@ -11,9 +11,11 @@ import {
   User,
   XCircle,
 } from 'lucide-react';
-import { EngineAPI, EngineUserTaskDTO, FormRejectedError } from '@/api/engine';
+import { EngineAPI, EngineUserTaskDTO, FormRejectedError, TaskEntityChangeDTO } from '@/api/engine';
 import { decisionError, decisionPayload, humanize, TaskOutcome } from './decision';
 import { ToolApprovalCard } from './ToolApprovalCard';
+import { ChangeForm, prefillChangeForm, refusalMessage, withoutUntouched } from './changeForm';
+import { EntityChangeCard } from '@/features/operations/EntityChangeCard';
 import { FormFiles, FormFilesContext } from './fileFieldModel';
 import { discardFile, fetchFileBlob, uploadTaskFile } from '@/api/files';
 import { FileAccessContext } from '@/components/json/fileAccess';
@@ -25,7 +27,6 @@ import {
 } from '@/features/inbox/FormRenderer';
 import {
   FormSchema,
-  formValuesFromSchema,
   submittedValues,
   validateForm,
   violationMessages,
@@ -70,6 +71,9 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  // A task of a process that changes an entity: the change itself, and what the form was prefilled with.
+  const [entityChange, setEntityChange] = useState<TaskEntityChangeDTO | null>(null);
+  const [prefill, setPrefill] = useState<Pick<ChangeForm, 'prefilled' | 'hidden'>>({ prefilled: {}, hidden: [] });
 
   const fetchTasks = useCallback(async () => {
     setLoading(true);
@@ -94,22 +98,29 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
     setFormPinned(false);
     setFormValues({});
     setFormErrors({});
-    if (!task.formKey || !task.projectId) return;
+    setEntityChange(null);
+    setPrefill({ prefilled: {}, hidden: [] });
+    if (!task.projectId || (!task.formKey && !task.entityChange)) return;
     setFormLoading(true);
     try {
+      const change = task.entityChange ? await EngineAPI.getTaskEntityChange(task.id, task.projectId) : null;
+      setEntityChange(change);
+      if (!task.formKey) return;
       const form = await EngineAPI.getTaskForm(task.id, task.projectId);
       const parsed = form?.schema;
       if (!form) {
         showToast('error', `Form '${task.formKey}' was not found in the project`);
       } else if (parsed && Array.isArray(parsed.fields)) {
-        setSchema(parsed);
+        const opened = prefillChangeForm(parsed, task.variables ?? {}, change?.change ?? null);
+        setSchema(opened.schema);
         setFormPinned(form.pinned);
-        setFormValues(formValuesFromSchema(parsed, task.variables ?? {}));
+        setFormValues(opened.values);
+        setPrefill(opened);
       } else {
         showToast('error', `Form '${task.formKey}' is not a valid form schema`);
       }
     } catch (err) {
-      showToast('error', `Could not load form '${task.formKey}': ${
+      showToast('error', `Could not load ${task.formKey ? `form '${task.formKey}'` : 'the entity change'}: ${
         err instanceof Error ? err.message : 'unknown error'}`);
     } finally {
       setFormLoading(false);
@@ -165,7 +176,7 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
         showToast('error', 'Please fix the highlighted form fields');
         return;
       }
-      variables = submittedValues(schema, formValues, selectedTask.variables ?? {});
+      variables = withoutUntouched(submittedValues(schema, formValues, selectedTask.variables ?? {}), prefill);
     }
     void runAction(() => EngineAPI.completeTask(selectedTask.id, variables, selectedTask.projectId!), 'Task completed');
   };
@@ -183,13 +194,20 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
     const problem = decisionError(outcome, comment);
     setCommentError(problem);
     if (problem) return;
-    const submitted = schema ? submittedValues(schema, formValues, selectedTask.variables ?? {}) : {};
-    const decision = decisionPayload(outcome, comment, submitted, Object.keys(submitted));
+    const submitted = schema
+      ? withoutUntouched(submittedValues(schema, formValues, selectedTask.variables ?? {}), prefill) : {};
+    const decision = {
+      ...decisionPayload(outcome, comment, submitted, Object.keys(submitted)),
+      ...(entityChange ? { entityChange: entityChange.change.digest } : {}),
+    };
     void runAction(() => EngineAPI.decideTask(selectedTask.id, decision, selectedTask.projectId!),
       `Decision recorded: ${humanize(outcome.name)}`);
   };
 
   const outcomes = selectedTask?.outcomes ?? [];
+  const refusal = entityChange && refusalMessage(entityChange);
+  // A form may still correct a change that is not ready; nothing on this page can change who is asking.
+  const cannotApprove = !!refusal && !(entityChange?.refusal === 'NOT_READY' && schema);
 
   const sortedTasks = useMemo(
     () => [...tasks].sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? '')),
@@ -373,6 +391,15 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                 <ToolApprovalCard approval={selectedTask.toolApproval} />
               )}
 
+              {entityChange && (
+                <div className="rounded-2xl border border-hairline bg-mocha p-5 shadow-warm-md">
+                  <h3 className="mb-3 text-sm font-semibold text-saffron">
+                    {entityChange.approveOutcome ? 'Change to approve' : 'Change of an entity'}
+                  </h3>
+                  <EntityChangeCard change={entityChange.change} />
+                </div>
+              )}
+
               {formLoading ? (
                 <div className="flex items-center justify-center py-10">
                   <Loader2 className="w-5 h-5 text-[#9D4EDD] animate-spin" />
@@ -455,13 +482,17 @@ export const TaskInbox: React.FC<{ projectId?: string }> = ({ projectId }) => {
                     className="w-full bg-[#1A1614] border border-[#3A322E] rounded-xl px-3 py-2 text-xs text-[#EAE3D9] focus:outline-none focus:border-[#E76F51] disabled:opacity-50"
                   />
                   {commentError && <p className="text-[11px] text-[#E76F51]">{commentError}</p>}
+                  {refusal && (
+                    <p role="status" className="rounded-control border border-saffron/40 px-3 py-2 text-xs text-saffron">{refusal}</p>
+                  )}
                   <div className="flex flex-wrap gap-3">
                     {outcomes.map((outcome) => (
                       <button
                         key={outcome.name}
                         data-cuelume-tap
                         onClick={() => handleDecision(outcome)}
-                        disabled={actionLoading || selectedTask.status !== 'CLAIMED'}
+                        disabled={actionLoading || selectedTask.status !== 'CLAIMED'
+                          || (cannotApprove && outcome.name === entityChange?.approveOutcome)}
                         className={`flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-[#1A1614] disabled:opacity-40 transition-all capitalize ${
                           outcome.commentRequired ? 'bg-[#E76F51] hover:bg-[#f07b5d]' : 'bg-[#2A9D8F] hover:bg-[#34bdae]'}`}
                       >

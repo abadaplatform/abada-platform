@@ -8,6 +8,8 @@ import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.forms.FormSnapshotService;
 import com.abada.engine.parser.AplParser;
 import com.abada.engine.persistence.PersistenceService;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,8 +40,12 @@ import org.springframework.stereotype.Service;
  * top-level field; every required field is mapped or filled by a linked form
  * field (which needs no mapping: {@code ${variable}} is pinned for it); a mapping that reads one
  * declared variable ({@code ${name}}) has a compatible declared type. A change
- * process the type lists but the project has not deployed is a warning: those
- * processes run in {@code change} mode, which arrives with B4.
+ * process the type lists but the project has not deployed is a warning.
+ *
+ * <p>A process in {@code change} mode (B4) must be listed by the type, fills
+ * only the fields listed for it, and has enough approving steps for the most
+ * demanding change it can make. The type version it pins holds the approval
+ * policy its instances follow.
  */
 @Service
 public class EntityBindingService {
@@ -50,12 +56,25 @@ public class EntityBindingService {
     /** A linked form field that does not surely fill a required entity field, or is not copied (warning). */
     public static final String LINK_CODE = "ABADA-APL-ENTITY-004";
 
+    /** A process in change mode the type does not allow: not listed, a field outside its list, too few approvals. */
+    public static final String CHANGE_CODE = "ABADA-APL-ENTITY-005";
+
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern SINGLE_VARIABLE = Pattern.compile("\\$\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*}");
 
-    /** What a deployment pins: the binding and the type version it seals against. */
-    public record Binding(String typeKey, int typeVersion, String mode, String sealOn, Map<String, String> mapping) {}
+    /**
+     * What a deployment pins: the binding and the type version it seals against.
+     * {@code reason} and {@code approvedBy} belong to {@code change} mode.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Binding(String typeKey, int typeVersion, String mode, String sealOn, Map<String, String> mapping,
+            String reason, List<EntityBindingMeta.ApprovalStep> approvedBy) {
+        @JsonIgnore
+        public boolean changes() {
+            return EntityBindingMeta.Mode.CHANGE.wireName().equals(mode);
+        }
+    }
 
     public record Resolution(Binding binding, List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
         public boolean ok() {
@@ -111,6 +130,14 @@ public class EntityBindingService {
         }
         if (meta.mode() == EntityBindingMeta.Mode.READ) return new Resolution(null, errors, warnings);
         EntityTypeDocument type = loaded.document();
+        boolean change = meta.mode() == EntityBindingMeta.Mode.CHANGE;
+        EntityTypeDocument.ChangeProcess allowed = change ? type.changeProcess(definition.getId()) : null;
+        if (change && allowed == null) {
+            errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, "/metadata/entity/type", "Entity Type '"
+                    + type.key() + "' does not list '" + definition.getId() + "' under change.processes, so this"
+                    + " process may not change its entities"));
+            return new Resolution(null, errors, warnings);
+        }
         Map<String, String> declared = declaredVariableTypes(source);
         Map<String, String> mapping = withLinkedFields(meta, type, linked, errors, warnings);
         if (mapping.isEmpty() && errors.isEmpty()) {
@@ -126,6 +153,12 @@ public class EntityBindingService {
                         + "' is not a field of Entity Type '" + type.key() + "'"));
                 continue;
             }
+            if (change && !allowed.fields().contains(field.name())) {
+                errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, pointer, "process '" + definition.getId()
+                        + "' may not change '" + field.name() + "': Entity Type '" + type.key() + "' allows it "
+                        + allowed.fields()));
+                continue;
+            }
             Matcher single = SINGLE_VARIABLE.matcher(mapped.getValue().strip());
             if (single.matches()) {
                 String variableType = declared.get(single.group(1));
@@ -135,6 +168,13 @@ public class EntityBindingService {
                             + "' is declared as " + variableType));
                 }
             }
+        }
+        if (change) {
+            approvals(meta, type, allowed, mapping, errors);
+            if (!errors.isEmpty()) return new Resolution(null, errors, warnings);
+            PinnedType pinned = pin(projectId, loaded.resource().getContent(), type, deployedBy);
+            return new Resolution(new Binding(type.key(), pinned.version(), meta.mode().wireName(), null, mapping,
+                    meta.reason(), meta.approvedBy()), List.of(), warnings);
         }
         for (EntityTypeDocument.Field field : type.fields()) {
             if (field.required() && !mapping.containsKey(field.name())) {
@@ -149,10 +189,10 @@ public class EntityBindingService {
                     + type.key() + "' takes its business key from start input '"
                     + type.businessKey().fromStartInput() + "', which this process does not declare"));
         }
-        for (EntityTypeDocument.ChangeProcess change : type.change().processes()) {
-            if (persistence.findProcessDefinitionByProjectAndId(projectId, change.key()) == null) {
+        for (EntityTypeDocument.ChangeProcess listed : type.change().processes()) {
+            if (persistence.findProcessDefinitionByProjectAndId(projectId, listed.key()) == null) {
                 warnings.add(issue(CHANGE_PROCESS_CODE, ValidationSeverity.WARNING, "/metadata/entity/type",
-                        "change process '" + change.key() + "' listed by Entity Type '" + type.key()
+                        "change process '" + listed.key() + "' listed by Entity Type '" + type.key()
                                 + "' is not deployed in this project"));
             }
         }
@@ -168,7 +208,20 @@ public class EntityBindingService {
             }
         }
         return new Resolution(new Binding(type.key(), pinned.version(), meta.mode().wireName(),
-                meta.sealOn().wireName(), mapping), List.of(), warnings);
+                meta.sealOn().wireName(), mapping, null, null), List.of(), warnings);
+    }
+
+    /** A change nobody could ever approve enough is refused at deployment, not at the end of the process. */
+    private static void approvals(EntityBindingMeta meta, EntityTypeDocument type,
+            EntityTypeDocument.ChangeProcess allowed, Map<String, String> mapping, List<BpmnValidationIssue> errors) {
+        int needed = type.approvalsNeeded(allowed, mapping.keySet());
+        if (meta.approvedBy().size() >= needed) return;
+        List<String> sensitive = mapping.keySet().stream().map(type::field)
+                .filter(field -> field != null && field.sensitive()).map(EntityTypeDocument.Field::name).toList();
+        errors.add(issue(CHANGE_CODE, ValidationSeverity.ERROR, "/metadata/entity/approved_by", "a change by '"
+                + allowed.key() + "' can need " + needed + " approvals"
+                + (needed > allowed.approvals().min() ? " because it may change the sensitive " + sensitive : "")
+                + ", but only " + meta.approvedBy().size() + " step(s) approve it"));
     }
 
     /**
@@ -186,7 +239,7 @@ public class EntityBindingService {
                 byField.computeIfAbsent(field.link().entityField(), name -> new ArrayList<>()).add(field);
             } else if (otherForms.add(field.formKey())) {
                 warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, field.nodeId(), "form '" + field.formKey()
-                        + "' is linked to Entity Type '" + field.link().entityType() + "', but this process creates '"
+                        + "' is linked to Entity Type '" + field.link().entityType() + "', but this process " + meta.mode().wireName() + "s '"
                         + type.key() + "': its fields are not copied into the entity"));
             }
         }
@@ -211,7 +264,8 @@ public class EntityBindingService {
             String mapped = mapping.get(field.name()).strip();
             List<FormSnapshotService.LinkedField> read = sources.stream()
                     .filter(source -> expression(source).equals(mapped)).toList();
-            if (field.required() && !read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
+            // A field left blank in a change stays as it is.
+            if (meta.mode() == EntityBindingMeta.Mode.CREATE && field.required() && !read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
                 FormSnapshotService.LinkedField first = read.getFirst();
                 warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, first.nodeId(), "form '" + first.formKey()
                         + "': field '" + first.link().variable() + "' can be left blank or hidden, and required entity field '"

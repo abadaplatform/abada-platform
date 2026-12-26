@@ -217,6 +217,11 @@ Since 1.2 (V42) a `file` form field takes uploaded files; the full contract is
   its key, or one that was erased or fails its integrity check. The variables
   are left as they were; retrying evaluates the key again. At start the same
   problem refuses the start command, and no instance is created.
+- An instance in entity `change` mode holds the entity's only open change
+  request. Completing it applies, rejects or abandons the change in the
+  completing transaction; failing or cancelling it abandons the change. A
+  missing approval never blocks the end of the process: the entity is left as it
+  is and the request says why.
 - `WORK_FAILED` opens when task work fails its last attempt (or a user task is
   failed) and no `on_error` catches it. The token stays `WAITING` at the task;
   the failed external task (or user task) is kept for its error details.

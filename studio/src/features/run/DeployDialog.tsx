@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Braces, Lightbulb, Rocket, RotateCcw, X } from 'lucide-react';
 import { WorkflowFile } from '@/types';
 import { useAiProvidersVersion } from '@/lib/aiProviderEvents';
-import { startEntityType } from '@/lib/run/liveRun';
+import { changesEntity, startEntityType } from '@/lib/run/liveRun';
 import { StartEntityPicker } from './StartEntityPicker';
 import { MotionBackdrop, MotionPanel } from '@/components/ui';
 
@@ -78,7 +78,7 @@ export const DeployDialog: React.FC<DeployDialogProps> = ({
             </div>
           )}
           {entityType && (
-            <StartEntityPicker projectId={projectId} typeKey={entityType} value={entityKey} disabled={isDeploying}
+            <StartEntityPicker projectId={projectId} typeKey={entityType} changes={changesEntity(workflow)} value={entityKey} disabled={isDeploying}
               onChange={(key) => { setEntityKey(key); setError(null); }} />
           )}
           <div className="rounded-xl border border-[#3A322E] bg-[#1A1614] overflow-hidden">

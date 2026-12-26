@@ -83,6 +83,7 @@ public class AbadaEngine {
     private final com.abada.engine.entity.EntityBindingService entityBindings;
     private final com.abada.engine.entity.EntitySealService entitySeals;
     private final com.abada.engine.entity.EntityAttachService entityAttachments;
+    private final com.abada.engine.entity.EntityChangeService entityChanges;
     private final com.abada.engine.files.ProcessFileService processFiles;
     private final com.abada.engine.core.replay.StartInputService startInputs;
     private final com.abada.engine.core.agent.DecisionInputEvidenceRecorder decisionInputs;
@@ -142,7 +143,9 @@ public class AbadaEngine {
             com.abada.engine.files.ProcessFileService processFiles,
             com.abada.engine.entity.EntityBindingService entityBindings,
             com.abada.engine.entity.EntitySealService entitySeals,
-            com.abada.engine.entity.EntityAttachService entityAttachments) {
+            com.abada.engine.entity.EntityAttachService entityAttachments,
+            com.abada.engine.entity.EntityChangeService entityChanges) {
+        this.entityChanges = entityChanges;
         this.entityAttachments = entityAttachments;
         this.formSnapshots = formSnapshots;
         this.entityBindings = entityBindings;
@@ -520,18 +523,20 @@ public class AbadaEngine {
         return instance;
     }
 
-    /** The entity a {@code read} process starts on; a wrong or missing one refuses the start. */
-    private static void attachEntityAtStart(ProcessInstance instance, String entityKey) {
+    /**
+     * The entity a {@code read} or {@code change} process starts on; a wrong or missing one refuses the
+     * start, and so does one that another process is changing.
+     */
+    private void attachEntityAtStart(ProcessInstance instance, String entityKey) {
         var binding = instance.getDefinition().getEntityBinding();
-        boolean reads = binding != null
-                && binding.mode() == com.abada.engine.core.model.EntityBindingMeta.Mode.READ;
+        boolean reads = binding != null && binding.startsOnAnEntity();
         boolean given = entityKey != null && !entityKey.isBlank();
         if (!reads && !given) return;
         String process = "Process '" + instance.getDefinition().getId() + "'";
         if (!reads) {
             throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
                     com.abada.engine.api.ApiErrorCode.INVALID_REQUEST, process + " does not start on an entity;"
-                            + " declare metadata.entity with mode: read, or start it without entityKey");
+                            + " declare metadata.entity with mode: read or change, or start it without entityKey");
         }
         if (!given) {
             throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
@@ -539,7 +544,8 @@ public class AbadaEngine {
                             + binding.typeKey() + "': give its business key as entityKey");
         }
         try {
-            instance.attachEntityAtStart(binding, entityKey);
+            EntityAttacher.Attached attached = instance.attachEntityAtStart(binding, entityKey);
+            if (com.abada.engine.entity.EntityChangeService.changes(instance)) entityChanges.open(instance, attached);
         } catch (EntityAttacher.RefusedException refused) {
             throw new com.abada.engine.api.ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
                     com.abada.engine.api.ApiErrorCode.ENGINE_COMMAND_REJECTED, process + " cannot start: "
@@ -577,7 +583,7 @@ public class AbadaEngine {
 
     @AtomicRuntimeCommand
     public void completeTask(String taskId, String user, List<String> groups, Map<String, Object> variables) {
-        finishTask(taskId, user, groups, variables, false, null, null);
+        finishTask(taskId, user, groups, variables, false, null, null, null);
     }
 
     /**
@@ -590,11 +596,23 @@ public class AbadaEngine {
     @AtomicRuntimeCommand
     public void decideTask(String taskId, String user, List<String> groups, String outcome, String comment,
             Map<String, Object> variables) {
-        finishTask(taskId, user, groups, variables, true, outcome, comment);
+        finishTask(taskId, user, groups, variables, true, outcome, comment, null);
+    }
+
+    /**
+     * The same decision by a reviewer who saw an entity change.
+     *
+     * @param entityChange the digest of the change they saw; the decision is
+     *     refused when the proposed values are no longer those. Null skips the check
+     */
+    @AtomicRuntimeCommand
+    public void decideTask(String taskId, String user, List<String> groups, String outcome, String comment,
+            Map<String, Object> variables, String entityChange) {
+        finishTask(taskId, user, groups, variables, true, outcome, comment, entityChange);
     }
 
     private void finishTask(String taskId, String user, List<String> groups, Map<String, Object> variables,
-            boolean decision, String outcome, String comment) {
+            boolean decision, String outcome, String comment, String entityChange) {
         // Variable names only: submitted values (and comments) never reach the logs.
         log.info("Completing task {} with variables {}", taskId, variables == null ? Set.of() : variables.keySet());
         TaskInstance currentTask = loadTaskForUpdate(taskId);
@@ -650,16 +668,25 @@ public class AbadaEngine {
             }
         }
 
+        if (entityChange != null && com.abada.engine.entity.EntityChangeService.changes(instance)) {
+            entityChanges.requireSeen(instance, entityChange);
+        }
+
         // The pinned form is the contract: hidden fields' values are dropped, broken rules roll the command back.
         java.util.Optional<com.abada.engine.forms.FormSnapshotService.Pinned> pinnedForm = pinnedForm(instance, activityId);
         List<String> discardedFields = List.of();
         if (pinnedForm.isPresent()) {
+            boolean changesEntity = com.abada.engine.entity.EntityChangeService.changes(instance);
+            Map<String, Object> entityValues = changesEntity ? entityChanges.currentValues(instance) : Map.of();
             com.abada.engine.forms.FormSubmission.Result checked = com.abada.engine.forms.FormSubmission.check(
-                    pinnedForm.get().snapshot().formKey(), pinnedForm.get().form(), instance.getVariables(), variables);
+                    pinnedForm.get().snapshot().formKey(), pinnedForm.get().form(),
+                    changesEntity ? prefilled(pinnedForm.get().form(), instance.getVariables(), entityValues)
+                            : instance.getVariables(), variables);
             // File fields: the submitted ids become references; metadata only, no object-store call (S9).
             variables = processFiles.attach(pinnedForm.get().snapshot().formKey(), pinnedForm.get().form(),
                     instance.getId(), instance.getDefinition().getId(), currentTask.getId(), activityId, user,
-                    checked.accepted());
+                    changesEntity ? withoutUntouchedPii(instance, pinnedForm.get().form(), checked.accepted(),
+                            entityValues) : checked.accepted());
             discardedFields = checked.discarded();
         }
         if (variables != null && !variables.isEmpty()) {
@@ -671,6 +698,13 @@ public class AbadaEngine {
             // Always written, so the comment of an earlier pass never reaches the next one.
             decided.put(AplParser.commentVariable(activityId), kept);
             instance.putAllVariables(decided);
+        }
+        if (com.abada.engine.entity.EntityChangeService.changes(instance)) {
+            // Who set the proposed values matters: they may not approve them.
+            entityChanges.sync(instance, user);
+            if (chosen != null) {
+                entityChanges.decide(instance, activityId, currentTask.getId(), user, chosen.name());
+            }
         }
 
         taskManager.completeTask(currentTask);
@@ -716,6 +750,34 @@ public class AbadaEngine {
         persistRuntimeState(instance);
 
         armWork(instance, nextTasks);
+    }
+
+    /** The variables a change form starts from: a linked field nobody set yet holds the entity's current value. */
+    private static Map<String, Object> prefilled(com.abada.engine.forms.FormSchema form,
+            Map<String, Object> variables, Map<String, Object> entityValues) {
+        Map<String, Object> current = new HashMap<>(variables);
+        for (com.abada.engine.forms.FormSchema.Field field : form.fields()) {
+            if (field.entityField() != null && entityValues.get(field.entityField()) != null) {
+                current.putIfAbsent(field.id(), entityValues.get(field.entityField()));
+            }
+        }
+        return current;
+    }
+
+    /** A prefilled personal value sent back as it was is not copied into the variables, which are not encrypted. */
+    private Map<String, Object> withoutUntouchedPii(ProcessInstance instance,
+            com.abada.engine.forms.FormSchema form, Map<String, Object> submitted,
+            Map<String, Object> entityValues) {
+        Map<String, Object> kept = new LinkedHashMap<>(submitted);
+        for (com.abada.engine.forms.FormSchema.Field field : form.fields()) {
+            if (field.entityField() != null && kept.get(field.id()) != null
+                    && !instance.getVariables().containsKey(field.id())
+                    && kept.get(field.id()).equals(entityValues.get(field.entityField()))
+                    && entityChanges.isPii(instance, field.entityField())) {
+                kept.remove(field.id());
+            }
+        }
+        return kept;
     }
 
     /** The form pinned to this human node when the instance's definition version was deployed. */
@@ -2409,6 +2471,10 @@ public class AbadaEngine {
         // A process in create mode seals its Business Entity in the command that completes it (ADR-004, B2).
         if (instance.getDefinition().getEntityBinding() != null && entitySeals.due(instance)) {
             entitySeals.seal(instance);
+        }
+        // A process in change mode keeps its proposal current, and writes the next version when it completes (B4).
+        if (com.abada.engine.entity.EntityChangeService.changes(instance)) {
+            entityChanges.sync(instance, IdentityContext.get().map(Identity::username).orElse(null));
         }
         ProcessInstanceEntity saved = persistenceService.saveOrUpdateProcessInstance(entity);
         instance.setEntityVersion(saved.getEntityVersion());

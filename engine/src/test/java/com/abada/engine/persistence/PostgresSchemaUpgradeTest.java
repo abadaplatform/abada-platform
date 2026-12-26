@@ -38,7 +38,7 @@ class PostgresSchemaUpgradeTest {
                 .load();
         assertThat(latest.migrate().success).isTrue();
         assertThat(latest.validateWithResult().validationSuccessful).isTrue();
-        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("49");
+        assertThat(latest.info().current().getVersion().getVersion()).isEqualTo("50");
         try (var connection = DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
@@ -68,11 +68,12 @@ class PostgresSchemaUpgradeTest {
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
              var triggers = connection.prepareStatement("select count(*) from information_schema.triggers"
                      + " where event_object_schema = ? and event_object_table in"
-                     + " ('entity_versions', 'entity_types', 'entity_links')")) {
+                     + " ('entity_versions', 'entity_types', 'entity_links', 'entity_change_decisions')")) {
             triggers.setString(1, schema);
             try (var result = triggers.executeQuery()) {
                 result.next();
-                assertThat(result.getInt(1)).isEqualTo(6);
+                // V50: decisions on change requests (B4) are append-only too.
+                assertThat(result.getInt(1)).isEqualTo(8);
             }
         }
         try (var connection = DriverManager.getConnection(

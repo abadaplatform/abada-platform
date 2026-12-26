@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftEntityFieldDTO, InstanceEntityDTO } from '@/api/engine';
 import { buttons, click, render } from '@/test/render';
+import { entityChange } from '@/test/entityChange';
 import { InstanceEntityPanel } from './InstanceEntityPanel';
 
 const api = vi.hoisted(() => ({ getEntityVersion: vi.fn(), verifyEntity: vi.fn() }));
@@ -38,6 +39,15 @@ describe('entity of an instance', () => {
     expect(rows(container)[3]).toContain('No value (optional)');
     expect(buttons(container)).toHaveLength(0);
     expect(api.getEntityVersion).not.toHaveBeenCalled();
+  });
+
+  it('shows the change an instance proposes to an existing entity', () => {
+    const container = render(<InstanceEntityPanel projectId="p" entity={entity({ state: 'NONE', change: entityChange(),
+      attached: [{ entityId: 'e1', typeKey: 'customer_file', businessKey: 'CF-CD-000001', version: 1, headVersion: 1,
+        activityId: null, attachedAt: '2026-12-26T10:00:00Z' }] })} />);
+    expect(container.querySelector('[aria-label="Entity change"]')?.textContent).toContain('New sanctions list');
+    expect(container.textContent).toContain('Version it started from');
+    expect(container.textContent).not.toContain('does not create or read an entity');
   });
 
   it('warns about a value that would block the end of the process', () => {

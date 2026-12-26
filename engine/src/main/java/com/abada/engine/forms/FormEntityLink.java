@@ -97,6 +97,43 @@ public final class FormEntityLink {
         return new Result(effective, links, problems, warnings);
     }
 
+    /**
+     * The form without its fields linked to an entity field outside {@code allowed}, in {@code fields} and
+     * in {@code layout}: what a change process shows of a form made for the whole entity.
+     */
+    public static Result restrict(Result linked, Set<String> allowed) {
+        Set<String> dropped = new java.util.LinkedHashSet<>();
+        for (Link link : linked.links()) {
+            if (!allowed.contains(link.entityField())) dropped.add(link.variable());
+        }
+        if (dropped.isEmpty()) return linked;
+        ObjectNode form = linked.schema().deepCopy();
+        removeIf((ArrayNode) form.path("fields"), field -> dropped.contains(field.path("id").asText()));
+        for (JsonNode section : form.path("layout").path("sections")) {
+            if (!(section.path("rows") instanceof ArrayNode rows)) continue;
+            for (JsonNode row : rows) {
+                if (row instanceof ArrayNode cells) {
+                    removeIf(cells, cell -> dropped.contains(cell.isTextual() ? cell.asText()
+                            : cell.path("field").asText()));
+                }
+            }
+            removeIf(rows, row -> row.isArray() && row.isEmpty());
+        }
+        List<Problem> warnings = new ArrayList<>(linked.warnings());
+        for (String id : dropped) {
+            warnings.add(new Problem(id, "not_allowed", "field '" + id
+                    + "' is left out: this process may not change the entity field it is linked to"));
+        }
+        return new Result(form, linked.links().stream().filter(link -> !dropped.contains(link.variable())).toList(),
+                linked.problems(), warnings);
+    }
+
+    private static void removeIf(ArrayNode array, java.util.function.Predicate<JsonNode> test) {
+        for (int index = array.size() - 1; index >= 0; index--) {
+            if (test.test(array.get(index))) array.remove(index);
+        }
+    }
+
     private static void combine(ObjectNode field, String id, JsonNode entity, String name, List<Problem> problems,
             List<Problem> warnings) {
         String formType = field.path("type").asText();

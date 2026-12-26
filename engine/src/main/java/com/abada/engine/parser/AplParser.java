@@ -727,6 +727,7 @@ public final class AplParser {
         Map<String, ReviewedByMeta> reviews = new LinkedHashMap<>();
         if (errors.isEmpty()) {
             parseReviews(nodesById, pointerById, flows, userTasks, reviews, errors);
+            checkApprovalSteps(entityBinding, userTasks, errors);
         }
         if (!errors.isEmpty()) throw new BpmnValidationException(errors);
 
@@ -834,11 +835,11 @@ public final class AplParser {
 
     /**
      * {@code metadata.entity}: {@code type} (an Entity Type key of the project),
-     * {@code mode} ({@code create} or {@code read}; {@code change} arrives with
-     * B4), then for {@code create} {@code seal_on} ({@code end}) and
+     * {@code mode}, then for {@code create} {@code seal_on} ({@code end}) and
      * {@code mapping} (entity field to expression, not needed for fields a linked
-     * task form fills), for {@code read} {@code result_variable}. Checks against
-     * the type itself happen at deployment.
+     * task form fills), for {@code read} {@code result_variable}, and for
+     * {@code change} {@code result_variable}, {@code mapping}, {@code reason} and
+     * {@code approved_by}. Checks against the type itself happen at deployment.
      */
     private static com.abada.engine.core.model.EntityBindingMeta parseEntityBinding(JsonNode node,
             List<BpmnValidationIssue> errors) {
@@ -858,8 +859,7 @@ public final class AplParser {
         switch (modeName) {
             case "create" -> mode = com.abada.engine.core.model.EntityBindingMeta.Mode.CREATE;
             case "read" -> mode = com.abada.engine.core.model.EntityBindingMeta.Mode.READ;
-            case "change" -> errors.add(entityIssue(at + "/mode", "metadata.entity.mode 'change' is not available"
-                    + " yet: this version creates (mode: create) or reads (mode: read) entities"));
+            case "change" -> mode = com.abada.engine.core.model.EntityBindingMeta.Mode.CHANGE;
             default -> errors.add(entityIssue(at + "/mode", "metadata.entity.mode must be create, read or change"));
         }
         if (mode == com.abada.engine.core.model.EntityBindingMeta.Mode.READ) {
@@ -877,12 +877,31 @@ public final class AplParser {
             return errors.size() > before ? null : new com.abada.engine.core.model.EntityBindingMeta(type, mode,
                     null, Map.of(), variable);
         }
-        if (node.has("result_variable")) {
+        boolean change = mode == com.abada.engine.core.model.EntityBindingMeta.Mode.CHANGE;
+        if (change) {
+            if (!VARIABLE.matcher(node.path("result_variable").asText("")).matches()) {
+                errors.add(entityIssue(at + "/result_variable", "metadata.entity.result_variable must name the"
+                        + " variable that receives the entity as it is today, such as customer"));
+            }
+            if (node.has("seal_on")) {
+                errors.add(entityIssue(at + "/seal_on", "metadata.entity.seal_on belongs to mode 'create'; an"
+                        + " approved change is always sealed when the instance completes"));
+            }
+        } else if (node.has("result_variable")) {
             errors.add(entityIssue(at + "/result_variable",
-                    "metadata.entity.result_variable belongs to mode 'read'"));
+                    "metadata.entity.result_variable belongs to modes 'read' and 'change'"));
+        }
+        String reason = change ? changeReason(node.path("reason"), at + "/reason", errors) : null;
+        List<com.abada.engine.core.model.EntityBindingMeta.ApprovalStep> approvedBy = change
+                ? approvalSteps(node.path("approved_by"), at + "/approved_by", errors) : List.of();
+        for (String changeOnly : List.of("reason", "approved_by")) {
+            if (!change && node.has(changeOnly)) {
+                errors.add(entityIssue(at + "/" + changeOnly, "metadata.entity." + changeOnly
+                        + " belongs to mode 'change'"));
+            }
         }
         String sealOn = node.path("seal_on").asText("end");
-        if (!"end".equals(sealOn)) {
+        if (!change && !"end".equals(sealOn)) {
             errors.add(entityIssue(at + "/seal_on", "metadata.entity.seal_on must be 'end': the entity is sealed"
                     + " when the instance completes"));
         }
@@ -918,7 +937,68 @@ public final class AplParser {
         }
         if (errors.size() > before) return null;
         return new com.abada.engine.core.model.EntityBindingMeta(type, mode,
-                com.abada.engine.core.model.EntityBindingMeta.SealOn.END, mapping, null);
+                com.abada.engine.core.model.EntityBindingMeta.SealOn.END, mapping,
+                change ? node.path("result_variable").asText() : null, reason, approvedBy);
+    }
+
+    /** The mandatory {@code reason} expression of a change. */
+    private static String changeReason(JsonNode node, String at, List<BpmnValidationIssue> errors) {
+        String expression = node.asText("");
+        if (!node.isTextual() || expression.isBlank()) {
+            errors.add(entityIssue(at, "metadata.entity.reason must be an expression giving why the entity changes,"
+                    + " such as ${reason}"));
+            return null;
+        }
+        try {
+            com.abada.engine.expression.WorkflowExpressions.compile(expression);
+        } catch (com.abada.engine.expression.ExpressionCompileException exception) {
+            errors.add(entityIssue(at, "metadata.entity.reason is not a valid expression: " + exception.getMessage()));
+        }
+        return expression;
+    }
+
+    /** {@code approved_by}: the steps that approve a change; {@link #checkApprovalSteps} checks the nodes. */
+    private static List<com.abada.engine.core.model.EntityBindingMeta.ApprovalStep> approvalSteps(JsonNode node,
+            String at, List<BpmnValidationIssue> errors) {
+        if (!node.isArray() || node.isEmpty()) {
+            errors.add(entityIssue(at, "metadata.entity.approved_by must list the human-input steps that approve the"
+                    + " change, such as { node: review, accept: approve }"));
+            return List.of();
+        }
+        List<com.abada.engine.core.model.EntityBindingMeta.ApprovalStep> steps = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
+        for (int index = 0; index < node.size(); index++) {
+            String step = node.get(index).path("node").asText("");
+            String accept = node.get(index).path("accept").asText("");
+            if (step.isBlank() || accept.isBlank()) {
+                errors.add(entityIssue(at + "/" + index, "an approval names a human-input step ('node') and the"
+                        + " outcome that approves ('accept')"));
+            } else if (!seen.add(step)) {
+                errors.add(entityIssue(at + "/" + index + "/node", "step '" + step + "' is listed twice"));
+            } else {
+                steps.add(new com.abada.engine.core.model.EntityBindingMeta.ApprovalStep(step, accept));
+            }
+        }
+        return steps;
+    }
+
+    /** Every step that approves a change is a human one, with that outcome. */
+    private static void checkApprovalSteps(com.abada.engine.core.model.EntityBindingMeta binding,
+            Map<String, TaskMeta> userTasks, List<BpmnValidationIssue> errors) {
+        if (binding == null) return;
+        for (int index = 0; index < binding.approvedBy().size(); index++) {
+            var step = binding.approvedBy().get(index);
+            String at = "/metadata/entity/approved_by/" + index;
+            TaskMeta task = userTasks.get(step.node());
+            if (task == null) {
+                errors.add(entityIssue(at + "/node", "'" + step.node() + "' is not a human-input step: only people"
+                        + " approve a change"));
+            } else if (task.getOutcome(step.accept()) == null) {
+                errors.add(entityIssue(at + "/accept", "'" + step.accept() + "' is not an outcome of '" + step.node()
+                        + "'; expected one of "
+                        + task.getOutcomes().stream().map(com.abada.engine.core.model.OutcomeMeta::name).toList()));
+            }
+        }
     }
 
     /** An {@code entity-attach} node: {@code entity_type}, {@code key}, {@code result_variable} and {@code mode}. */
@@ -932,7 +1012,8 @@ public final class AplParser {
         String mode = node.path("mode").asText("read");
         if (!"read".equals(mode)) {
             throw validation("mode", "change".equals(mode)
-                    ? "entity-attach node '" + nodeId + "': mode 'change' is not available yet; use 'read'"
+                    ? "entity-attach node '" + nodeId + "' only reads; a process changes the entity it starts on"
+                            + " (metadata.entity.mode: change)"
                     : "entity-attach node '" + nodeId + "' mode must be 'read'");
         }
         String key = node.path("key").asText("");

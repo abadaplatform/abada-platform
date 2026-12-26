@@ -42,12 +42,15 @@ public class ProjectTaskController {
     private final com.abada.engine.core.agent.ToolApprovalService toolApprovals;
     private final com.abada.engine.project.ProjectTreeService trees;
     private final com.fasterxml.jackson.databind.ObjectMapper json;
+    private final com.abada.engine.entity.EntityChangeService entityChanges;
 
     public ProjectTaskController(AbadaEngine engine, UserContextProvider context,
             ProjectAccessService access, UserStatsService userStats,
             IdempotencyService idempotencyService, TaskGroupResolver taskGroupResolver,
             com.abada.engine.core.agent.ToolApprovalService toolApprovals,
-            com.abada.engine.project.ProjectTreeService trees, com.fasterxml.jackson.databind.ObjectMapper json) {
+            com.abada.engine.project.ProjectTreeService trees, com.fasterxml.jackson.databind.ObjectMapper json,
+            com.abada.engine.entity.EntityChangeService entityChanges) {
+        this.entityChanges = entityChanges;
         this.trees = trees;
         this.json = json;
         this.toolApprovals = toolApprovals;
@@ -119,6 +122,24 @@ public class ProjectTaskController {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, ApiErrorCode.INVALID_REQUEST,
                     "Form '" + formKey + "' is not valid JSON");
         }
+    }
+
+    /**
+     * The entity change a task belongs to: current and proposed values, the
+     * approvals so far, and why the caller may not approve it when they cannot.
+     */
+    @GetMapping("/{taskId}/entity-change")
+    public ResponseEntity<com.abada.engine.entity.EntityChangeService.TaskChange> entityChange(
+            @PathVariable String projectId, @PathVariable String taskId) {
+        access.require(projectId, Role.VIEWER, Role.OPERATOR, Role.OWNER);
+        TaskInstance task = requireVisible(projectId, taskId);
+        ProcessInstance instance = engine.getProcessInstanceById(task.getProcessInstanceId());
+        return ResponseEntity.ok((task.isToolApproval()
+                ? java.util.Optional.<com.abada.engine.entity.EntityChangeService.TaskChange>empty()
+                : entityChanges.ofTask(instance, task.getTaskDefinitionKey(), context.getUsername(),
+                        ProjectEntityController.mayReadPii(access, projectId)))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, ApiErrorCode.RESOURCE_NOT_FOUND,
+                        "This task does not change an entity")));
     }
 
     /** A task's form; {@code pinned} is false when it is the project's current form, which the engine does not enforce. */
@@ -193,7 +214,7 @@ public class ProjectTaskController {
                 decision.fingerprint(taskId, context.getUsername()),
                 new TypeReference<TaskActionResponse>() {}, () -> {
                     toolApprovals.decideTask(taskId, context.getUsername(), context.getGroups(), decision.outcome(),
-                            decision.comment(), decision.variablesOrEmpty());
+                            decision.comment(), decision.variablesOrEmpty(), decision.entityChange());
                     return new TaskActionResponse("Decided", taskId);
                 }));
     }

@@ -51,7 +51,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["type"],
-          "description": "Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable.",
+          "description": "Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable; mode change starts on an existing entity and, once approved, seals its next version.",
           "properties": {
             "type": {
               "type": "string",
@@ -62,9 +62,10 @@
               "type": "string",
               "enum": [
                 "create",
-                "read"
+                "read",
+                "change"
               ],
-              "description": "create seals a new entity; read starts on an existing one, named by the start request; change arrives with a later version."
+              "description": "create seals a new entity; read starts on an existing one, named by the start request; change proposes a new version of it, and needs result_variable, reason and approved_by."
             },
             "seal_on": {
               "type": "string",
@@ -83,11 +84,41 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link."
+              "description": "modes create and change: entity field name to an expression over the instance variables, e.g. ${applicant.name}. In mode change the field must be one this process may change, and a variable that does not exist leaves the field as it is. Not needed for a field that a task form linked to the type fills; an entry here wins over the link."
             },
             "result_variable": {
               "$ref": "#/$defs/variableName",
-              "description": "mode read: variable that receives the entity as {id, type, key, version, data}; pii fields are left out."
+              "description": "modes read and change: variable that receives the entity as {id, type, key, version, data}; pii fields are left out."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "mode change: expression giving why the entity changes, e.g. ${reason}. It is kept, signed, with the new version; do not put personal data in it."
+            },
+            "approved_by": {
+              "type": "array",
+              "minItems": 1,
+              "description": "mode change: the human-input steps that approve the change, each with its approving outcome. Any other outcome refuses it.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "node",
+                  "accept"
+                ],
+                "properties": {
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Id of a human-input node that declares outcomes."
+                  },
+                  "accept": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The outcome that approves the change."
+                  }
+                }
+              }
             }
           }
         }
@@ -1041,7 +1072,7 @@
             "read"
           ],
           "default": "read",
-          "description": "read pins the entity's current version; change arrives with a later version."
+          "description": "read pins the entity's current version."
         },
         "result_variable": {
           "$ref": "#/$defs/variableName",

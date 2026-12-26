@@ -119,6 +119,31 @@ class InstanceEntityApiTest {
     }
 
     @Test
+    void theUpdateChangesTheFileOnceSomeoneElseApproves() {
+        String producer = start();
+        complete(producer, Map.of("full_name", "Amina Kabila", "country", "CD", "monthly_income", 1500));
+        decide(producer);
+
+        String update = engine.startProcess(projectId, "customer_update_demo", "alice", Map.of(), "CF-CD-000001")
+                .getId();
+        // Both prefilled fields are required, and one is left as it was.
+        complete(update, Map.of("monthly_income", 4000, "reason", "New job"));
+        Map<String, Object> change = asMap(entity(update, "alice").get("change"));
+        assertThat(change).containsEntry("status", "OPEN").containsEntry("approvalsNeeded", 1);
+        assertThat((List<?>) change.get("fields")).hasSize(2);
+        String review = tasks.getTasksForProcessInstance(update).stream().filter(task -> !task.isCompleted())
+                .findFirst().orElseThrow().getId();
+        engine.decideTask(review, "bob", List.of("abada-task-user"), "approve", null, Map.of());
+        assertThat(asMap(entity(update, "alice").get("change"))).containsEntry("status", "COMMITTED")
+                .containsEntry("committedVersion", 2);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    @Test
     void theComplaintReadsTheSealedFileAndShowsWhichVersion() {
         String producer = start();
         complete(producer, Map.of("full_name", "Amina Kabila", "country", "CD", "monthly_income", 500));

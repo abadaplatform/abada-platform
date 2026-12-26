@@ -78,15 +78,17 @@ public class ToolApprovalService {
     /**
      * A decision on any human task: a tool approval is decided here, every
      * other task through the process's own decision command.
+     *
+     * @param entityChange the digest of the entity change the person saw, or null
      */
     public void decideTask(String taskId, String user, List<String> userGroups, String outcome, String comment,
-            Map<String, Object> variables) {
+            Map<String, Object> variables, String entityChange) {
         boolean approval = tasks.findById(taskId).map(task -> TaskInstance.KIND_TOOL_APPROVAL.equals(task.getKind()))
                 .orElse(false);
         if (approval) {
             decide(taskId, user, userGroups, outcome, comment, variables);
         } else {
-            engine.decideTask(taskId, user, userGroups, outcome, comment, variables);
+            engine.decideTask(taskId, user, userGroups, outcome, comment, variables, entityChange);
         }
     }
 
