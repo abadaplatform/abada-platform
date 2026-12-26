@@ -70,16 +70,22 @@ const setPath = (obj: Record<string, any>, path: string[], value: unknown) => {
 /**
  * Builds a starter input payload from the workflow's DMN input expressions,
  * e.g. `${order.jurisdiction}` + `${order.amountUSD}` → `{ order: { jurisdiction: "EU", amountUSD: 14200 } }`.
+ * A declared variable (`metadata.variables`) that is not `required` is left out: a step of the
+ * process writes it, a form for example. A required one gets a value of its declared type.
  */
 export function deriveDefaultPayload(workflow: WorkflowFile): Record<string, any> {
   const payload: Record<string, any> = {};
+  const declared = new Map((workflow.variables ?? []).map((variable) => [variable.name, variable]));
   workflow.nodes.forEach((node) => {
     if (node.type !== 'dmn' || !node.dmnConfig) return;
     node.dmnConfig.inputs.forEach((input) => {
       if (!input.expr) return;
       const path = exprPath(input.expr);
       if (!path) return;
-      const type = (input.type || 'STRING').toUpperCase();
+      const variable = declared.get(path[0]);
+      if (variable && !variable.required) return;
+      const declaredType = path.length === 1 ? variable?.type : undefined;
+      const type = (declaredType || input.type || 'STRING').toUpperCase();
       const value = type in DEFAULT_VALUE_BY_TYPE ? DEFAULT_VALUE_BY_TYPE[type] : 'EU';
       setPath(payload, path, value);
     });
