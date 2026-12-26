@@ -186,7 +186,8 @@ Each `IncidentDTO` has `id`, `projectId`, `processInstanceId`, `tokenId`,
 `activityId`, `type`, `message`, `createdAt`, `resolvedAt` and `resolution`
 (`RETRIED`, `INSTANCE_CANCELLED`, `INSTANCE_FAILED`). Types are
 `LOOP_EXHAUSTED`, `MISSING_CORRELATION_KEY`, `ENTITY_NOT_ATTACHED` (an
-`entity-attach` step could not read its entity) and `WORK_FAILED` (task work failed
+`entity-attach` step could not read its entity), `ENTITY_NOT_CREATED` (an
+`entity-create` step could not seal its entity) and `WORK_FAILED` (task work failed
 its last attempt, or a user task was failed, with no `on_error`). An incident
 is opened in the same transaction as the state change that caused it.
 

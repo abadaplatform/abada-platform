@@ -117,7 +117,7 @@ the mapped fields and those filled by a linked task form (§2.9) only, hashed, c
 The deployment checks the mapping against the project's Entity Type and pins
 that type's version. In `read` mode the process starts on an existing sealed
 entity, named by `entityKey` in the start request; the `entity-attach` node
-(§3.4a) does the same mid-run. In `change` mode the process starts on an entity too,
+(§3.4a) does the same mid-run, and `entity-create` (§3.4b) seals another entity mid-run. In `change` mode the process starts on an entity too,
 and seals its next version when it completes, if the steps in `approved_by` gave
 enough approvals. The Entity Type lists the processes that may do so and the
 fields each may touch; `approved_by` names `human-input` steps with declared
@@ -443,7 +443,7 @@ enforces it, not only the browser:
 The current APL node vocabulary (Studio `lib/apl/types.ts`):
 
 ```
-webhook | agent | engine-task | script | entity-attach | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | timer | signal | end
+webhook | agent | engine-task | script | entity-attach | entity-create | condition | approval-gate | decision-table | inclusive | parallel | event-gateway | message-catch | timer | signal | end
 ```
 
 ### 3.1 `webhook` — trigger node
@@ -794,14 +794,46 @@ integrity, and pins its current version for the instance.
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `entity_type` | string | yes | key of an Entity Type of the project; a missing type is `ABADA-APL-ENTITY-002` |
-| `key` | expression | yes | gives the business key |
+| `key` | expression | yes | gives the business key (reads the current version), or a link another entity holds (reads the version it names) |
 | `mode` | string | no | `read`, the default and only mode |
 | `result_variable` | identifier | yes | receives `{ id, type, key, version, data }`; `pii` fields are left out of `data` |
+| `append_to` | identifier | no | list variable the entity is also added to, created when absent |
 | `next` | nodeId | yes | linear successor |
 
 When the entity does not exist, was erased or fails its integrity check, the
 token stops with an `ENTITY_NOT_ATTACHED` incident; retrying evaluates `key`
 again. See [`business-entities.md`](business-entities.md#attaching-an-entity).
+
+### 3.4b `entity-create` — create a Business Entity
+
+Executed by the engine inside the workflow transaction: evaluates `mapping`,
+checks the values against the pinned Entity Type and seals version 1.
+
+```yaml
+- id: create_owner
+  type: entity-create
+  name: Create the new owner
+  entity_type: person
+  mapping:
+    full_name: ${owner_name}
+  result_variable: new_owner
+  append_to: owners
+  next: review
+```
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `entity_type` | string | yes | key of an Entity Type of the project, pinned at deployment |
+| `mapping` | map | no | entity field to expression; fields filled by a linked task form are added at deployment |
+| `result_variable` | identifier | yes | receives `{ id, type, key, version, data }`; `pii` fields are left out of `data` |
+| `append_to` | identifier | no | list variable the entity is also added to, created when absent |
+| `loop` | object | no | bound for a step on a cycle |
+| `next` | nodeId | yes | linear successor |
+
+When the type refuses the values or the business key exists, nothing is written
+and the token stops with an `ENTITY_NOT_CREATED` incident; retrying evaluates the
+mapping again. A later failure or cancellation of the instance does not remove
+the entity. See [`business-entities.md`](business-entities.md#creating-an-entity-mid-run).
 
 ### 3.5 `condition` — exclusive branching
 

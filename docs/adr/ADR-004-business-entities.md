@@ -50,9 +50,12 @@ route or APL field changes meaning.
    through an explicit `mapping` (allow-list), never as a copy of
    `variables_json`.
 4. **Sealing.** A process in `create` mode seals version 1 at its sealing
-   point (`seal_on: end` by default, or an explicit `entity-seal` node), in the
-   same transaction as that engine command. A failed or cancelled instance
-   creates no entity.
+   point (`seal_on: end`), in the same transaction as that engine command. A
+   failed or cancelled instance creates no entity this way. An `entity-create`
+   node seals another entity when it is reached (2026-12-26); that one stays
+   whatever happens to the instance, because a signed version is final. An
+   entity links others through fields of type `entity`, each pinned to the
+   version and chain hash signed when the link was made.
 5. **Version content.** `data` (validated fields), `system` (instance,
    definition key and version, deployment id, Git SHA when G2 applies, starter,
    dates, path taken, decisions, approvals, agent model and confidence with
