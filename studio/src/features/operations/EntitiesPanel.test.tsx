@@ -68,7 +68,7 @@ describe('entities panel', () => {
     api.getEntities.mockResolvedValue([]);
     const container = render(<EntitiesPanel projectId="p" />);
     await settle();
-    expect(container.textContent).toContain('No entity yet.');
+    expect(container.textContent).toContain('No sealed entity yet.');
   });
 
   it('shows the data, where each field came from, encrypted pii and opens the instance', async () => {

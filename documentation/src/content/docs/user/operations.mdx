@@ -64,7 +64,7 @@ place: the instance's state, process and version, who started it, the elapsed
 time, the playback pace, an incident chip when one is open, and the actions
 your role allows. The audit trail runs down the right side. The tabs at the
 bottom of the canvas open a drawer over it: **Step**, **Variables**,
-**Lineage** and **Versions**. Esc closes an incident card first, then the
+**Entity**, **Lineage** and **Versions**. Esc closes an incident card first, then the
 drawer, then goes back to where you opened the instance from: Operations, or
 the canvas. The back button names that place.
 
@@ -117,6 +117,13 @@ touched. The same layers appear during a **Dry Run** in the designer.
   the replay is behind, the drawer says the values are the current ones. With
   the keyboard: ↑ ↓ to move, → and ← to open and close, `c` and `p` to copy the
   value or the path, `/` to search.
+- **Entity** — the business record this instance builds, when its process
+  declares one (`metadata.entity`). While the process runs it is a **Draft**,
+  not signed: each field shows its value so far or that it is still waiting,
+  and a value the entity type refuses is flagged before it blocks the end.
+  When the process ends, the same entity is **Sealed**: signed, numbered and no
+  longer editable, with **Verify** to check that nothing changed since. The
+  same tab is in the inspector on the canvas.
 - **Lineage** — the processes that called this instance and the ones it called.
 - **Versions** — the versions of the process, with this instance's marked. An
   instance stays on the version it started on.

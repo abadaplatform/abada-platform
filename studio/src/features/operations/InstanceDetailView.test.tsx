@@ -8,7 +8,7 @@ import { InstanceDetailView } from './InstanceDetailView';
 const api = vi.hoisted(() => ({
   getInstance: vi.fn(), getActivityInstances: vi.fn(), getInstanceHistory: vi.fn(), getDefinitionForInstance: vi.fn(),
   getInstanceVariables: vi.fn(), getJobs: vi.fn(), getIncidents: vi.fn(), getLineage: vi.fn(), getVersions: vi.fn(),
-  setInstanceSuspension: vi.fn(),
+  setInstanceSuspension: vi.fn(), getInstanceEntity: vi.fn(),
 }));
 vi.mock('@/api/engine', () => ({ EngineAPI: api }));
 vi.mock('@/api/evidence', () => ({ EvidenceAPI: { steps: vi.fn().mockResolvedValue([]) } }));
@@ -36,6 +36,7 @@ beforeEach(() => {
   api.getDefinitionForInstance.mockResolvedValue({ id: 'lead_triage', name: 'Lead triage', version: 3, deploymentId: 'd3', schemaType: 'BPMN' });
   api.getInstanceVariables.mockResolvedValue({ leadId: 'L-42', score: 0.82 });
   api.getJobs.mockResolvedValue([]);
+  api.getInstanceEntity.mockResolvedValue({ state: 'NONE', typeKey: null, typeVersion: null, businessKey: null, entity: null, fields: [] });
   api.getIncidents.mockResolvedValue([]);
   api.getLineage.mockResolvedValue({ ancestors: [], children: [], depth: 0 });
   api.getVersions.mockResolvedValue([]);
