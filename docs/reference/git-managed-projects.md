@@ -103,7 +103,17 @@ again. The manifest is generated and never in conflict.
 **The first synchronization** adds the files found on one side only to the
 other. A file present on both with different content is a conflict.
 `replaceExisting: true` takes the branch's content and removes what the branch
-does not have. The branch must exist, with at least one commit.
+does not have.
+
+**An empty repository**, as one just created on the Git server, gets its branch
+when it is linked: the engine pushes a first commit without files, named
+"Initial commit" and authored by the person who links, and the first
+synchronization then sends the project. `replaceExisting` has no effect there,
+since the branch holds nothing to take. This happens only while linking, only in
+`TWO_WAY`, and only when the repository has no branch and no tag. In a repository
+that holds something, a branch that does not exist is refused, because its name
+may be mistyped. A `READ_ONLY` link never writes, so it needs a branch with a
+project in it.
 
 **When the server refuses the push** (a protected branch, a token that lost its
 write access), `error.kind` is `PUSH`, the changes stay in Studio and in

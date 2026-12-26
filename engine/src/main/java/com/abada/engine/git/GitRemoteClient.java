@@ -157,11 +157,15 @@ public class GitRemoteClient {
             String ref = "refs/heads/" + remote.branch();
             try (FetchConnection connection = transport.openFetch(List.of(new RefSpec(ref)))) {
                 Ref advertised = connection.getRef(ref);
-                if (advertised == null || advertised.getObjectId() == null) {
-                    throw new GitRemoteException("Branch '" + remote.branch() + "' does not exist in the repository");
+                if (advertised != null && advertised.getObjectId() != null) {
+                    return new Head(advertised.getObjectId().name(), ssh == null ? null : ssh.seen);
                 }
-                return new Head(advertised.getObjectId().name(), ssh == null ? null : ssh.seen);
             }
+            // The first call asked for one branch only; a mistyped name must not read as an empty repository.
+            try (FetchConnection connection = transport.openFetch()) {
+                if (connection.getRefs().isEmpty()) throw new GitEmptyRepositoryException(remote.branch());
+            }
+            throw new GitRemoteException("Branch '" + remote.branch() + "' does not exist in the repository");
         });
     }
 
@@ -188,6 +192,20 @@ public class GitRemoteClient {
     }
 
     /**
+     * Creates the branch in an empty repository, with a first commit that holds no file. Refused with
+     * {@link GitPushMovedException} when the branch appeared meanwhile.
+     */
+    public Head createBranch(Remote remote, String author) {
+        requireAllowed(remote.repository());
+        return withRepository(remote, (repository, transport, ssh) -> {
+            ObjectId commit = commit(repository, null, Map.of(), "Initial commit\n\nCreated by Abada Studio.\n",
+                    List.of(author));
+            send(repository, transport, remote, commit, ObjectId.zeroId());
+            return new Head(commit.name(), ssh == null ? null : ssh.seen);
+        });
+    }
+
+    /**
      * Adds one commit on top of {@code expected} and returns its id, or {@code expected} itself when the branch
      * already holds these files. Everything else in the repository is kept as it is.
      *
@@ -202,39 +220,48 @@ public class GitRemoteClient {
             if (!parent.name().equals(expected)) throw new GitPushMovedException();
             ObjectId commit = commit(repository, parent, writes, message, editors);
             if (commit.equals(parent)) return expected;
-
-            String ref = "refs/heads/" + remote.branch();
-            RemoteRefUpdate update = new RemoteRefUpdate(repository, commit.name(), commit, ref, false, null, parent);
-            PushResult result;
-            try {
-                result = transport.push(new Limits(repository.getDirectory().toPath(), properties.fetchTimeout(),
-                        Long.MAX_VALUE), List.of(update));
-            } catch (IOException exception) {
-                log.debug("git_push_failed remote={}", remote, exception);
-                throw new GitRemoteException("The changes could not be sent: " + describe(exception, remote)
-                        + ". Check that the " + credentialName(remote) + " may write to the repository", exception);
-            }
-            return switch (result.getRemoteUpdate(ref).getStatus()) {
-                case OK, UP_TO_DATE -> commit.name();
-                case REJECTED_NONFASTFORWARD, REJECTED_REMOTE_CHANGED -> throw new GitPushMovedException();
-                default -> throw new GitRemoteException("The Git server refused the commit on branch '"
-                        + remote.branch() + "'" + reason(result.getRemoteUpdate(ref).getMessage(), result.getMessages())
-                        + ". If the branch is protected, allow this " + credentialName(remote)
-                        + " to push to it or link another branch");
-            };
+            send(repository, transport, remote, commit, parent);
+            return commit.name();
         });
     }
 
+    /** Moves the branch from {@code expected} (zero when it does not exist) to {@code commit}, never by force. */
+    private void send(Repository repository, Transport transport, Remote remote, ObjectId commit, ObjectId expected)
+            throws IOException {
+        String ref = "refs/heads/" + remote.branch();
+        RemoteRefUpdate update = new RemoteRefUpdate(repository, commit.name(), commit, ref, false, null, expected);
+        PushResult result;
+        try {
+            result = transport.push(new Limits(repository.getDirectory().toPath(), properties.fetchTimeout(),
+                    Long.MAX_VALUE), List.of(update));
+        } catch (IOException exception) {
+            log.debug("git_push_failed remote={}", remote, exception);
+            throw new GitRemoteException("The changes could not be sent: " + describe(exception, remote)
+                    + ". Check that the " + credentialName(remote) + " may write to the repository", exception);
+        }
+        switch (result.getRemoteUpdate(ref).getStatus()) {
+            case OK, UP_TO_DATE -> { }
+            case REJECTED_NONFASTFORWARD, REJECTED_REMOTE_CHANGED -> throw new GitPushMovedException();
+            default -> throw new GitRemoteException("The Git server refused the commit on branch '"
+                    + remote.branch() + "'" + reason(result.getRemoteUpdate(ref).getMessage(), result.getMessages())
+                    + ". If the branch is protected, allow this " + credentialName(remote)
+                    + " to push to it or link another branch");
+        }
+    }
+
+    /** {@code parent} is null for the first commit of a repository. */
     private static ObjectId commit(Repository repository, ObjectId parent, Map<String, byte[]> writes, String message,
             List<String> editors) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter(); RevWalk commits = new RevWalk(repository)) {
-            ObjectId parentTree = commits.parseCommit(parent).getTree().getId();
+            ObjectId parentTree = parent == null ? null : commits.parseCommit(parent).getTree().getId();
             DirCache index = DirCache.newInCore();
-            DirCacheBuilder all = index.builder();
-            try (var reader = repository.newObjectReader()) {
-                all.addTree(new byte[0], DirCacheEntry.STAGE_0, reader, parentTree);
+            if (parentTree != null) {
+                DirCacheBuilder all = index.builder();
+                try (var reader = repository.newObjectReader()) {
+                    all.addTree(new byte[0], DirCacheEntry.STAGE_0, reader, parentTree);
+                }
+                all.finish();
             }
-            all.finish();
             DirCacheEditor editor = index.editor();
             for (Map.Entry<String, byte[]> write : writes.entrySet()) {
                 if (write.getValue() == null) {
@@ -259,7 +286,7 @@ public class GitRemoteClient {
             java.time.Instant now = java.time.Instant.now();
             CommitBuilder commit = new CommitBuilder();
             commit.setTreeId(tree);
-            commit.setParentId(parent);
+            if (parent != null) commit.setParentId(parent);
             commit.setAuthor(person(editors.getFirst(), now));
             commit.setCommitter(new PersonIdent("Abada Studio", "studio@" + MAIL_DOMAIN, now, java.time.ZoneOffset.UTC));
             StringBuilder text = new StringBuilder(message);

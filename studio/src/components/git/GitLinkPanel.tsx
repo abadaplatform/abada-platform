@@ -135,6 +135,11 @@ export const GitLinkPanel: React.FC<GitLinkPanelProps> = ({ projectId, link, can
             </select>
           </label>
         </div>
+        {!sameTarget && (
+          <p className="text-[11px] text-sand">{twoWay
+            ? 'A new, empty repository is fine: the branch is created when you link it, then this project is sent.'
+            : 'The branch must already exist and hold an Abada project.'}</p>
+        )}
         {!ssh && (
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs text-sand">Access
