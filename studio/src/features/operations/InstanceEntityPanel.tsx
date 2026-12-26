@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AttachedEntityDTO, InstanceEntityDTO, DraftEntityFieldDTO } from '@/api/engine';
+import { EntityChangeCard } from './EntityChangeCard';
 import { EntityDetail } from './EntityDetail';
 import { EntityStateBadge } from './EntityStateBadge';
 import { EntityValue } from './EntityValue';
@@ -67,8 +68,8 @@ const AttachedEntity: React.FC<{ projectId: string; attached: AttachedEntityDTO 
 
 /**
  * The Business Entities of the instance on screen: the one it creates (a draft
- * while the process runs, then sealed) and the ones it only reads, each pinned
- * to the version it read.
+ * while the process runs, then sealed), the one it changes, and the ones it only
+ * reads, each pinned to the version it read.
  */
 export const InstanceEntityPanel: React.FC<{
   projectId?: string;
@@ -83,9 +84,14 @@ export const InstanceEntityPanel: React.FC<{
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
       {(entity.state !== 'NONE' || entity.attached.length === 0) && <CreatedEntity projectId={projectId} entity={entity} />}
+      {entity.change && (
+        <section aria-label="Entity change">
+          <EntityChangeCard change={entity.change} />
+        </section>
+      )}
       {entity.attached.length > 0 && (
         <section aria-label="Attached entities">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">Attached, read only</h3>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-sand">{entity.change ? 'Version it started from' : 'Attached, read only'}</h3>
           <ul className="mt-2 flex flex-col gap-2">
             {entity.attached.map((attached, index) => (
               <AttachedEntity key={`${attached.entityId}-${index}`} projectId={projectId} attached={attached} />

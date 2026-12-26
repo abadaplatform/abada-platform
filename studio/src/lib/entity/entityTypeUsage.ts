@@ -2,15 +2,17 @@ import { parse } from 'yaml';
 import type { ProcessDefinitionDTO } from '@/api/engine';
 import type { EntityTypeModel } from './entityTypeModel';
 
-/** A deployed process that builds entities of a type, and the fields it fills. */
+/** A deployed process that creates or changes entities of a type, and the fields it fills. */
 export interface EntityTypeUse {
   processKey: string;
   name: string;
   version: number;
   fields: string[];
+  /** It changes existing entities instead of creating new ones, so it need not fill the required fields. */
+  changes?: boolean;
 }
 
-/** The current version of every deployed process that creates entities of the type. */
+/** The current version of every deployed process that creates or changes entities of the type. */
 export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string): EntityTypeUse[] {
   const current = new Map<string, ProcessDefinitionDTO>();
   for (const definition of definitions) {
@@ -23,7 +25,7 @@ export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string)
       // A process in read mode starts on an entity: it maps no field and pins no type version.
       if (entity?.type !== typeKey || entity.mode === 'read') return [];
       return [{ processKey: definition.id, name: definition.name || definition.id, version: definition.version,
-
+        ...(entity.mode === 'change' ? { changes: true } : {}),
         // Linked task forms fill fields the source does not map; only the engine knows them all.
         fields: definition.entityFields ?? Object.keys(entity.mapping ?? {}) }];
     } catch {
@@ -54,7 +56,7 @@ export function breakingChanges(saved: EntityTypeModel, draft: EntityTypeModel, 
   }
   for (const field of draft.fields) {
     if (!field.required || saved.fields.some((old) => old.name === field.name && old.required)) continue;
-    const users = uses.filter((use) => !use.fields.includes(field.name));
+    const users = uses.filter((use) => !use.changes && !use.fields.includes(field.name));
     if (users.length > 0) changes.push({ message: `"${field.name}" is now required and not mapped`, uses: users });
   }
   return changes;

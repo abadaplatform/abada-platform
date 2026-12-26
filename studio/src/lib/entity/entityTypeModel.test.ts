@@ -185,6 +185,16 @@ describe('types used by deployed processes', () => {
     expect(usesOfType([reader], 'customer_kyc')).toEqual([]);
   });
 
+  it('does not ask a process that changes the entity to fill its required fields', () => {
+    const changer = { ...definition(1, ''), bpmnXml:
+      'metadata: { key: kyc, entity: { type: customer_kyc, mode: change, result_variable: c, mapping: { country: "${c}" } } }' };
+    const uses = usesOfType([changer], 'customer_kyc');
+    expect(uses.map((use) => use.fields)).toEqual([['country']]);
+    const saved = modelOf(kyc);
+    const required = modelOf(patchAt(kyc, ['fields', 4], { required: true }));
+    expect(breakingChanges(saved, required, uses)).toEqual([]);
+  });
+
   it('lists what stops the next deployment', () => {
     const saved = modelOf(kyc);
     const uses = usesOfType([definition(1, 'country: "${c}", risk_level: "${r}", full_name: "${n}"')], 'customer_kyc');

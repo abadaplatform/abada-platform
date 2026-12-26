@@ -135,6 +135,8 @@ export interface EngineUserTaskDTO {
   kind?: 'USER' | 'TOOL_APPROVAL';
   /** The proposed call a TOOL_APPROVAL task decides. */
   toolApproval?: ToolApprovalDTO;
+  /** True when the task belongs to a process that changes an entity (`getTaskEntityChange`). */
+  entityChange?: boolean;
 }
 
 /** A tool call an agent proposed; the decision binds to argumentsDigest. */
@@ -253,7 +255,7 @@ export type IncidentKind = 'WORK_FAILED' | 'LOOP_EXHAUSTED' | 'MISSING_CORRELATI
   | 'ENTITY_NOT_ATTACHED';
 
 /** An operator-visible runtime incident (`GET /v1/projects/{projectId}/incidents`). */
-/** A Business Entity of a project (ADR-004): read-only, created by sealing processes. */
+/** A Business Entity of a project (ADR-004): created by sealing processes, changed only by approved change requests. */
 export interface EntitySummaryDTO {
   id: string;
   projectId: string;
@@ -264,9 +266,76 @@ export interface EntitySummaryDTO {
   createdByInstanceId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** The change in progress; null when a new one can start. */
+  openChangeRequestId?: string | null;
 }
 
-/** One sealed version: `content` holds `entity`, `data`, `system` and `provenance`. */
+/** Who approved a change, and at which step. */
+export interface ChangeApprovalDTO { user: string; activityId: string; at: string }
+
+/** A field a change process may change. A value is `{"$pii": null}` when the caller may not read it, null when absent. */
+export interface ChangeFieldDTO {
+  name: string;
+  label: string | null;
+  type: string;
+  required: boolean;
+  classification: string | null;
+  changed: boolean;
+  before: unknown;
+  after: unknown;
+  problem: string | null;
+}
+
+/** A change request as people review it: from its opening to its end. */
+export interface EntityChangeDTO {
+  id: string;
+  status: 'OPEN' | 'COMMITTED' | 'REJECTED' | 'ABANDONED';
+  /** Why it was abandoned, such as missing approvals. */
+  detail: string | null;
+  entityId: string;
+  typeKey: string;
+  businessKey: string;
+  baseVersion: number;
+  committedVersion: number | null;
+  processKey: string;
+  instanceId: string;
+  requestedBy: string;
+  openedAt: string;
+  closedAt: string | null;
+  reason: string | null;
+  approvalsNeeded: number;
+  fourEyes: boolean;
+  /** The approvals that still count: of these exact values, since the last rejection. */
+  approvals: ChangeApprovalDTO[];
+  proposedBy: string[];
+  fields: ChangeFieldDTO[];
+  /** Identifies the proposed values; sent back with a decision so nobody approves values they did not see. */
+  digest: string;
+}
+
+/** One line of an entity's change history. */
+export type EntityChangeSummaryDTO = Pick<EntityChangeDTO, 'id' | 'status' | 'detail' | 'processKey' | 'instanceId'
+  | 'baseVersion' | 'committedVersion' | 'requestedBy' | 'openedAt' | 'closedAt' | 'reason'>;
+
+/** The change a task belongs to, and why the caller cannot approve it, if they cannot. */
+export interface TaskEntityChangeDTO {
+  change: EntityChangeDTO;
+  /** The outcome that approves the change at this task; null when the task approves nothing. */
+  approveOutcome: string | null;
+  refusal: 'REQUESTER' | 'AUTHOR' | 'ALREADY_APPROVED' | 'NOT_READY' | null;
+  message: string | null;
+}
+
+/** A deployed process that can change an entity, and the fields it may change. */
+export interface ChangeProcessDTO { key: string; name: string; fields: string[] }
+
+export interface EntityDiffDTO {
+  from: number;
+  to: number;
+  changes: { name: string; label: string | null; classification: string | null; before: unknown; after: unknown }[];
+}
+
+/** One sealed version: `content` holds `entity`, `data`, `system`, `provenance` and, from version 2, `change`. */
 export interface EntityVersionDTO {
   entityId: string;
   version: number;
@@ -277,7 +346,11 @@ export interface EntityVersionDTO {
     entity?: Record<string, unknown>;
     data?: Record<string, unknown>;
     system?: Record<string, unknown>;
-    provenance?: Record<string, { source?: string; expression?: string; instance_id?: string }>;
+    provenance?: Record<string, { source?: string; expression?: string; instance_id?: string; version?: number }>;
+    change?: {
+      request_id: string; base_version: number; process: string; reason: string; requested_by: string;
+      approved_by: { user: string; activity: string; at: string }[]; fields: string[];
+    };
   };
   contentSha256: string;
   prevChainSha256: string | null;
@@ -287,6 +360,9 @@ export interface EntityVersionDTO {
   sourceInstanceId: string | null;
   committedBy: string;
   committedAt: string;
+  /** The change request that wrote it; null for version 1. */
+  changeRequestId?: string | null;
+  reason?: string | null;
 }
 
 export interface EntityVerificationDTO {
@@ -326,6 +402,8 @@ export interface InstanceEntityDTO {
   fields: DraftEntityFieldDTO[];
   /** The entities the instance read, oldest first, each pinned to the version it read. */
   attached: AttachedEntityDTO[];
+  /** The change this instance proposes to an existing entity; null for other processes. */
+  change?: EntityChangeDTO | null;
 }
 
 export interface AttachedEntityDTO {
@@ -640,6 +718,48 @@ export class EngineAPI {
     return res.json();
   }
 
+  private static async getJson<T>(path: string): Promise<T> {
+    const res = await authenticatedFetch(`${this.BASE_URL}${path}`, { headers: this.getHeaders() });
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
+  /** The fields that differ between two versions of an entity. */
+  static getEntityDiff(projectId: string, entityId: string, from: number, to: number): Promise<EntityDiffDTO> {
+    return this.getJson(`/projects/${projectId}/entities/${encodeURIComponent(entityId)}/diff?from=${from}&to=${to}`);
+  }
+
+  /** Every change asked for an entity, newest first, whatever became of it. */
+  static getEntityChanges(projectId: string, entityId: string): Promise<EntityChangeSummaryDTO[]> {
+    return this.getJson(`/projects/${projectId}/entities/${encodeURIComponent(entityId)}/change-requests`);
+  }
+
+  static getEntityChange(projectId: string, entityId: string, requestId: string): Promise<EntityChangeDTO> {
+    return this.getJson(
+      `/projects/${projectId}/entities/${encodeURIComponent(entityId)}/change-requests/${encodeURIComponent(requestId)}`);
+  }
+
+  /** The deployed processes that can change an entity. */
+  static getChangeProcesses(projectId: string, entityId: string): Promise<ChangeProcessDTO[]> {
+    return this.getJson(`/projects/${projectId}/entities/${encodeURIComponent(entityId)}/change-processes`);
+  }
+
+  /** Starts a change process on an entity; the entity stays as it is until the change is approved. */
+  static async openEntityChange(projectId: string, entityId: string, process: string):
+    Promise<{ changeRequestId: string; processInstanceId: string }> {
+    const res = await authenticatedFetch(
+      `${this.BASE_URL}/projects/${projectId}/entities/${encodeURIComponent(entityId)}/change-requests`,
+      { method: 'POST', headers: this.getHeaders(), body: JSON.stringify({ process, variables: {} }) },
+    );
+    if (!res.ok) throw await apiError(res);
+    return res.json();
+  }
+
+  /** The entity change a task belongs to. */
+  static getTaskEntityChange(taskId: string, projectId: string): Promise<TaskEntityChangeDTO> {
+    return this.getJson(`/projects/${projectId}/tasks/${encodeURIComponent(taskId)}/entity-change`);
+  }
+
   /** Recomputes the entity's hashes, chain and signatures on the engine. */
   static async verifyEntity(projectId: string, entityId: string): Promise<EntityVerificationDTO> {
     const res = await authenticatedFetch(
@@ -934,7 +1054,7 @@ export class EngineAPI {
    */
   static async decideTask(
     taskId: string,
-    decision: { outcome: string; comment?: string; variables?: Record<string, unknown> },
+    decision: { outcome: string; comment?: string; variables?: Record<string, unknown>; entityChange?: string },
     projectId?: string,
   ): Promise<TaskOperationResultDTO> {
     const path = projectId ? `/projects/${projectId}/tasks/${encodeURIComponent(taskId)}/decision`

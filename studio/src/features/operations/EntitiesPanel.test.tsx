@@ -4,7 +4,10 @@ import type { EntitySummaryDTO, EntityVersionDTO } from '@/api/engine';
 import { buttons, byLabel, click, render, type } from '@/test/render';
 import { EntitiesPanel } from './EntitiesPanel';
 
-const api = vi.hoisted(() => ({ getEntities: vi.fn(), getEntityVersion: vi.fn(), verifyEntity: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getEntities: vi.fn(), getEntityVersion: vi.fn(), verifyEntity: vi.fn(), getEntityDiff: vi.fn(),
+  getEntityChanges: vi.fn(async () => []), getChangeProcesses: vi.fn(async () => []),
+}));
 vi.mock('@/api/engine', () => ({ EngineAPI: api }));
 
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
@@ -69,6 +72,36 @@ describe('entities panel', () => {
     const container = render(<EntitiesPanel projectId="p" />);
     await settle();
     expect(container.textContent).toContain('No sealed entity yet.');
+  });
+
+  it('shows what an approved change did and lets the reader go back to an earlier version', async () => {
+    api.getEntityVersion.mockImplementation(async (_project: string, _id: string, version: number) => (version === 1 ? sealed : {
+      ...sealed, version: 2, sourceInstanceId: 'inst-2',
+      content: { ...sealed.content, data: { amount: 9000 }, change: { request_id: 'c1', base_version: 1,
+        process: 'loan_change', reason: 'Lower amount', requested_by: 'alice', fields: ['amount'],
+        approved_by: [{ user: 'bob', activity: 'review', at: '2026-12-26T10:00:00Z' }] } },
+    }));
+    api.getEntityDiff.mockResolvedValue({ from: 1, to: 2, changes: [
+      { name: 'amount', label: null, classification: null, before: 12000, after: 9000 }] });
+    api.getEntities.mockResolvedValue([entity({ headVersion: 2 })]);
+    const openInstance = vi.fn();
+    const container = render(<EntitiesPanel projectId="p" onOpenInstance={openInstance} />);
+    await settle();
+    click(button(container, 'LN-2026-001')!);
+    await settle();
+    const changed = byLabel<HTMLElement>(container, 'What changed');
+    expect(api.getEntityDiff).toHaveBeenCalledWith('p', 'e1', 1, 2);
+    expect(changed.textContent).toContain('Lower amount');
+    expect(changed.textContent).toContain('12000');
+    expect(changed.textContent).toContain('9000');
+    expect(changed.textContent).toContain('Approved by bob');
+    click(button(changed, 'open its instance')!);
+    expect(openInstance).toHaveBeenCalledWith('inst-2');
+
+    type(byLabel<HTMLSelectElement>(container, 'Entity version'), '1');
+    await settle();
+    expect(container.querySelector('[aria-label="What changed"]')).toBeNull();
+    expect(byLabel<HTMLElement>(container, 'Entity').textContent).toContain('version 1 of 2');
   });
 
   it('shows the data, where each field came from, encrypted pii and opens the instance', async () => {

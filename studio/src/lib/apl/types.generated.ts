@@ -156,7 +156,7 @@ export interface APLMetadata {
    */
   variables?: VariableDeclaration[];
   /**
-   * Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable.
+   * Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable; mode change starts on an existing entity and, once approved, seals its next version.
    */
   entity?: {
     /**
@@ -164,23 +164,42 @@ export interface APLMetadata {
      */
     type: string;
     /**
-     * create seals a new entity; read starts on an existing one, named by the start request; change arrives with a later version.
+     * create seals a new entity; read starts on an existing one, named by the start request; change proposes a new version of it, and needs result_variable, reason and approved_by.
      */
-    mode?: 'create' | 'read';
+    mode?: 'create' | 'read' | 'change';
     /**
      * When the entity is sealed: when the instance completes.
      */
     seal_on?: 'end';
     /**
-     * mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
+     * modes create and change: entity field name to an expression over the instance variables, e.g. ${applicant.name}. In mode change the field must be one this process may change, and a variable that does not exist leaves the field as it is. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
      */
     mapping?: {
       [k: string]: string;
     };
     /**
-     * mode read: variable that receives the entity as {id, type, key, version, data}; pii fields are left out.
+     * modes read and change: variable that receives the entity as {id, type, key, version, data}; pii fields are left out.
      */
     result_variable?: string;
+    /**
+     * mode change: expression giving why the entity changes, e.g. ${reason}. It is kept, signed, with the new version; do not put personal data in it.
+     */
+    reason?: string;
+    /**
+     * mode change: the human-input steps that approve the change, each with its approving outcome. Any other outcome refuses it.
+     *
+     * @minItems 1
+     */
+    approved_by?: {
+      /**
+       * Id of a human-input node that declares outcomes.
+       */
+      node: string;
+      /**
+       * The outcome that approves the change.
+       */
+      accept: string;
+    }[];
   };
 }
 /**
@@ -899,7 +918,7 @@ export interface APLEntityAttachNode {
    */
   key: string;
   /**
-   * read pins the entity's current version; change arrives with a later version.
+   * read pins the entity's current version.
    */
   mode?: 'read';
   /**

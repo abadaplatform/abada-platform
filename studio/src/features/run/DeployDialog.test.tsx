@@ -49,6 +49,18 @@ describe('starting a process on an entity', () => {
     expect(onConfirm).toHaveBeenCalledWith({}, 'CF-CD-000001');
   });
 
+  it('says that the instance proposes a change, and warns when one is already in progress', async () => {
+    api.getEntities.mockResolvedValue([
+      { id: 'e1', typeKey: 'customer_file', businessKey: 'CF-CD-000001', status: 'ACTIVE', headVersion: 3 },
+      { id: 'e2', typeKey: 'customer_file', businessKey: 'CF-CD-000002', status: 'ACTIVE', headVersion: 1, openChangeRequestId: 'c1' },
+    ]);
+    const { container } = await mount(workflow({ type: 'customer_file', mode: 'change', result_variable: 'customer' }));
+    type(byLabel(container, 'Entity to change'), 'CF-CD-000001');
+    expect(container.textContent).toContain('proposes a change of version 3');
+    type(byLabel(container, 'Entity to change'), 'CF-CD-000002');
+    expect(container.textContent).toContain('Another change of this entity is in progress');
+  });
+
   it('asks nothing for a process that creates an entity or has none', async () => {
     for (const file of [workflow(), workflow({ type: 'customer_file', mode: 'create' })]) {
       const { container, onConfirm, start } = await mount(file);

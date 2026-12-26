@@ -96,11 +96,15 @@ export function deriveDefaultPayload(workflow: WorkflowFile): Record<string, any
   return payload;
 }
 
-/** The Entity Type a process starts on (`metadata.entity` in read mode), or null. */
+/** The Entity Type a process starts on (`metadata.entity` in read or change mode), or null. */
 export function startEntityType(workflow: Pick<WorkflowFile, 'metadataExtras'>): string | null {
   const entity = workflow.metadataExtras?.entity as { type?: unknown; mode?: unknown } | undefined;
-  return entity?.mode === 'read' && typeof entity.type === 'string' ? entity.type : null;
+  return (entity?.mode === 'read' || entity?.mode === 'change') && typeof entity.type === 'string' ? entity.type : null;
 }
+
+/** Whether the process changes the entity it starts on, rather than only reading it. */
+export const changesEntity = (workflow: Pick<WorkflowFile, 'metadataExtras'>): boolean =>
+  (workflow.metadataExtras?.entity as { mode?: unknown } | undefined)?.mode === 'change';
 
 /**
  * Returns the decision tables whose declared outputs are present in the

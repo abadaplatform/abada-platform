@@ -337,7 +337,8 @@ export function buildAuditTrail(
       kind: 'instance', id: fact.id, at: fact.occurredAt, facts: [fact],
       nodeId: fact.eventType === 'PROCESS_STARTED' ? undefined : fact.activityId,
       action: fact.eventType === 'PROCESS_STARTED' ? 'Instance started'
-        : fact.eventType === 'ENTITY_ATTACHED' ? `Started on ${entityReadLabel(fact)}` : meta.label,
+        : fact.eventType === 'ENTITY_ATTACHED' ? `Started on ${entityReadLabel(fact)}`
+          : fact.eventType === 'ENTITY_CHANGE_COMMITTED' ? `${meta.label}: ${entityReadLabel(fact)}` : meta.label,
       actorName: fact.actor || 'system',
       tone: meta.tone,
     });
