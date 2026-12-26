@@ -7,6 +7,20 @@ verification are B5 ([ADR-004](../adr/ADR-004-business-entities.md),
 [task specifications](../development/business-entities-task-specs.md)).
 Nothing here changes a process without `metadata.entity`.
 
+## Draft, then sealed
+
+There is one concept, the **entity**, in one of two states:
+
+| State | When | What it is |
+| --- | --- | --- |
+| **Draft** | The instance is still running | The mapping evaluated over the instance's current variables. Computed on every read: nothing is stored, hashed, signed or numbered, and the business key is only a preview. |
+| **Sealed** | The instance completed | Version 1, stored, hashed, chained and signed. It can no longer be edited. |
+
+A failed or cancelled instance leaves no entity. A draft is a view of the
+instance, not a record: it is absent from the project's entity list and must
+not be used as evidence. To try it, import
+[`examples/entity-demo`](../../examples/entity-demo/README.md).
+
 ## Declaring it in a process
 
 ```yaml
@@ -116,7 +130,8 @@ edit a row: verification detects it.
 ## API
 
 All routes are project-scoped and read-only; there is no direct write route.
-Any project member may call them.
+Any project member may call them, except the instance route, which takes the
+same access as reading the instance (project VIEWER, OPERATOR or OWNER).
 
 | Route | Returns |
 | --- | --- |
@@ -126,10 +141,45 @@ Any project member may call them.
 | `GET /v1/projects/{projectId}/entities/{entityId}/verify` | `{ valid, headVersion, versions[{version, contentIntact, chainIntact, signatureValid, keyId}], problems[] }`, recomputed from what is stored. |
 | `GET /v1/projects/{projectId}/entities/signing-keys` | Public keys (X.509 SubjectPublicKeyInfo DER, base64), status and dates. |
 
+| `GET /v1/projects/{projectId}/instances/{instanceId}/entity` | The entity of one instance, draft or sealed (below). |
+
+### The entity of an instance
+
+```json
+{
+  "state": "DRAFT", "typeKey": "customer_file", "typeVersion": 1,
+  "businessKey": "CF-CD-######", "entity": null,
+  "fields": [
+    { "name": "country", "type": "string", "label": null, "required": true, "classification": "public",
+      "expression": "${country}", "state": "READY", "blocking": false, "value": "CD", "problem": null }
+  ]
+}
+```
+
+- `state` is `NONE` (the process version declares no entity), `DRAFT`, `SEALED`
+  (`entity` holds the summary, `fields` is empty: read the version) or
+  `NOT_CREATED` (the instance ended without sealing).
+- A field is `READY`, `WAITING` (no value yet; `problem` says why when the
+  expression could not be evaluated) or `INVALID` (the Entity Type refuses the
+  value, with the same check as the seal: completing now would fail).
+- `blocking` is true when completing now would be refused because of that field.
+  An optional field blocks too while its expression reads a variable that does
+  not exist yet: set it to `null` when there is nothing to record.
+- In a draft's `businessKey`, a field without a valid value stays as `${field}`
+  and the sequence shows as `#`, one per digit. Reading a draft takes no number.
+- `pii` values follow the rule above: other members get `{"$pii": null}` and no
+  detail in `problem`. This covers the entity only. The instance's variables
+  route still returns raw values to the members who may read the instance.
+
 The `entity.created` event carries the entity id, type and version, business
 key, chain hash, key id, process key and instance id, never field values.
 
 ## In Studio
+
+An instance has an **Entity** tab, in the inspector on the canvas and in the
+instance view in Operations. While the process runs it shows the draft: which
+fields have a value, which still wait, and any value that would block the end.
+Once the instance completes, the same tab shows the sealed entity.
 
 Operations → a process → **Entities** opens the project's entities: filter by
 type or business key, then pick one to see its data, the expression each field

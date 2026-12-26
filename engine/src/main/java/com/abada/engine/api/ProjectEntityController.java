@@ -58,7 +58,7 @@ public class ProjectEntityController {
     public EntityReader.EntityVersion version(@PathVariable String projectId, @PathVariable String entityId,
             @PathVariable int version) {
         access.require(projectId, READERS);
-        return entities.version(projectId, entityId, version, mayReadPii(projectId))
+        return entities.version(projectId, entityId, version, mayReadPii(access, projectId))
                 .orElseThrow(() -> notFound("Entity version not found: " + entityId + " v" + version));
     }
 
@@ -76,7 +76,8 @@ public class ProjectEntityController {
         return keys.publicKeys();
     }
 
-    private boolean mayReadPii(String projectId) {
+    /** Whether the caller reads {@code pii} fields decrypted in this project. */
+    static boolean mayReadPii(ProjectAccessService access, String projectId) {
         ProjectMemberEntity member = access.membership(projectId);
         return member != null && member.getRoles().stream().anyMatch(PII_READERS::contains);
     }
