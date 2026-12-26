@@ -16,6 +16,15 @@ export interface AplValidationResult {
   valid: boolean;
   processKey?: string;
   issues: AplValidationIssue[];
+  /** What the source declares itself to be; an Entity Type also gives its key. */
+  kind?: 'PROCESS' | 'ENTITY_TYPE';
+  entityTypeKey?: string | null;
+}
+
+/** With a project, an Entity Type's key must also be free in it; `resourceId` is the resource being edited. */
+export interface AplValidationContext {
+  projectId?: string;
+  resourceId?: string;
 }
 
 /** The served APL JSON Schema; only the parts Studio reads are typed. */
@@ -38,11 +47,11 @@ export class AplAPI {
     return response.json();
   }
 
-  static async validate(source: string): Promise<AplValidationResult> {
+  static async validate(source: string, context: AplValidationContext = {}): Promise<AplValidationResult> {
     const response = await authenticatedFetch(`${config.apiUrl}/v1/apl/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source }),
+      body: JSON.stringify({ source, ...context }),
     });
     if (!response.ok) throw await apiError(response);
     return response.json();

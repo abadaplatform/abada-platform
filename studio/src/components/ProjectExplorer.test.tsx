@@ -6,6 +6,9 @@ import type { ProjectTreeNode } from '@/api/projects';
 const tree: ProjectTreeNode[] = [{
   id: 'forms-root', kind: 'FOLDER', name: 'forms', fileName: null, processKey: null,
   contentType: null, status: null, path: 'forms', revision: 0, system: true, children: [],
+}, {
+  id: 'resources-root', kind: 'FOLDER', name: 'resources', fileName: null, processKey: null,
+  contentType: null, status: null, path: 'resources', revision: 0, system: true, children: [],
 }];
 
 const createResource = vi.fn(async () => ({ id: 'r1' }));
@@ -17,9 +20,12 @@ vi.mock('@/api/projects', async (importOriginal) => {
     ProjectAPI: {
       tree: vi.fn(async () => tree),
       createResource,
+      documents: vi.fn(async () => []),
     },
   };
 });
+
+vi.mock('@/api/apl', () => ({ AplAPI: { validate: vi.fn(async () => ({ valid: true, issues: [] })) } }));
 
 const { ProjectExplorer } = await import('./ProjectExplorer');
 
@@ -55,5 +61,20 @@ describe('project explorer forms folder', () => {
     const container = await renderExplorer();
     click(byLabel(container, 'Import form JSON'));
     expect(document.body.textContent).toContain('Import File into forms/');
+  });
+});
+
+describe('project explorer resources folder', () => {
+  it('creates an entity type from the designer, named after its key', async () => {
+    const container = await renderExplorer();
+    click(byLabel(container, 'New entity type'));
+    expect(document.body.textContent).toContain('new entity type in resources/');
+
+    click(buttons(document.body).find((button) => button.textContent?.includes('Save type'))!);
+    await settle();
+
+    expect(createResource).toHaveBeenCalledWith('p1', 'new_entity.entity.yaml', 'ENTITY_TYPE', 'application/yaml',
+      expect.any(String), 'resources-root');
+    expect(document.body.textContent).not.toContain('new entity type in resources/');
   });
 });

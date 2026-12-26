@@ -1,0 +1,60 @@
+import { parse } from 'yaml';
+import type { ProcessDefinitionDTO } from '@/api/engine';
+import type { EntityTypeModel } from './entityTypeModel';
+
+/** A deployed process that builds entities of a type, and the fields it maps. */
+export interface EntityTypeUse {
+  processKey: string;
+  name: string;
+  version: number;
+  fields: string[];
+}
+
+/** The current version of every deployed process that names the type in `metadata.entity`. */
+export function usesOfType(definitions: ProcessDefinitionDTO[], typeKey: string): EntityTypeUse[] {
+  const current = new Map<string, ProcessDefinitionDTO>();
+  for (const definition of definitions) {
+    if ((current.get(definition.id)?.version ?? 0) < definition.version) current.set(definition.id, definition);
+  }
+  return [...current.values()].flatMap((definition) => {
+    if (definition.schemaType !== 'APL_NATIVE' || !definition.bpmnXml) return [];
+    try {
+      const entity = parse(definition.bpmnXml)?.metadata?.entity;
+      if (entity?.type !== typeKey) return [];
+      return [{ processKey: definition.id, name: definition.name || definition.id, version: definition.version,
+        fields: Object.keys(entity.mapping ?? {}) }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export const usesOfField = (uses: EntityTypeUse[], field: string): EntityTypeUse[] =>
+  uses.filter((use) => use.fields.includes(field));
+
+export interface BreakingChange { message: string; uses: EntityTypeUse[] }
+
+/**
+ * What the draft changes under deployed processes: they keep running on the type
+ * version they pinned, and cannot be deployed again until their mapping follows.
+ */
+export function breakingChanges(saved: EntityTypeModel, draft: EntityTypeModel, uses: EntityTypeUse[]): BreakingChange[] {
+  if (uses.length === 0) return [];
+  const changes: BreakingChange[] = [];
+  if (draft.key !== saved.key) changes.push({ message: `the type key "${saved.key}" became "${draft.key}"`, uses });
+  for (const field of saved.fields) {
+    const users = usesOfField(uses, field.name);
+    if (users.length === 0) continue;
+    const now = draft.fields.find((candidate) => candidate.name === field.name);
+    if (!now) changes.push({ message: `"${field.name}" was removed or renamed`, uses: users });
+    else if (now.type !== field.type) changes.push({ message: `"${field.name}" changed from ${field.type} to ${now.type}`, uses: users });
+  }
+  for (const field of draft.fields) {
+    if (!field.required || saved.fields.some((old) => old.name === field.name && old.required)) continue;
+    const users = uses.filter((use) => !use.fields.includes(field.name));
+    if (users.length > 0) changes.push({ message: `"${field.name}" is now required and not mapped`, uses: users });
+  }
+  return changes;
+}
+
+export const nameUses = (uses: EntityTypeUse[]): string => uses.map((use) => `${use.name} (v${use.version})`).join(', ');

@@ -125,8 +125,8 @@ API v1, additive: `GET /v1/entities?type=&key=`,
 every save; key unique per project; `POST /v1/apl/validate` validates a source
 with `kind: EntityType`. Reference: [`entity-types.md`](../reference/entity-types.md).
 Export and import through Git sync G1 keep the kind, the key and the bytes
-([`project-folder.md`](../reference/project-folder.md)). Still open in B1: the
-graphical editor below.
+([`project-folder.md`](../reference/project-folder.md)). The graphical
+editor is described below.
 
 ## B2 — Create and seal, engine side (done)
 
@@ -152,9 +152,13 @@ per-field provenance names the mapping expression and the instance, not yet
 the node and actor that wrote each variable (the engine does not track
 variable writers today).
 
-## B1 — Graphical Entity Type editor
+## B1 — Graphical Entity Type editor (done)
 
-Requested on 2026-12-06. Built like the Form Designer
+Requested on 2026-12-06, built on 2026-12-26 in
+`studio/src/features/designer/entity/`. A field that deployed processes map is
+changed only after a confirmation that names them, because their versions stay
+pinned to the type they were deployed with. Behaviour:
+[`entity-types.md`](../reference/entity-types.md#graphical-editor-in-studio). Built like the Form Designer
 (`studio/src/features/designer/FormEditor.tsx`): same layout, same undo/redo,
 dirty tracking and save flow, same `Segmented` switch.
 
