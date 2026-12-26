@@ -35,9 +35,9 @@ import { issuesToLogs } from '@/lib/apl/issues';
 import { AiProvidersAPI } from '@/api/aiProviders';
 import { AplAPI } from '@/api/apl';
 import { agentModelsOf, missingProviderMessage } from '@/lib/aiProviders';
-import { EngineAPI, type ProcessInstanceDTO } from '@/api/engine';
+import { EngineAPI, type DeploymentResult, type ProcessInstanceDTO } from '@/api/engine';
 import { InsightAPI } from '@/api/insight';
-import { ProjectAPI } from '@/api/projects';
+import { DeploymentRefusedError, ProjectAPI } from '@/api/projects';
 import { keycloak } from '@/auth/keycloakClient';
 import { stringifyAPLYaml, workflowToAPL } from '@/lib/apl/parser';
 import { AplEditor } from '@/features/designer/AplEditor';
@@ -467,7 +467,6 @@ export default function App() {
         const errors = validation.issues.filter((issue) => issue.severity === 'ERROR').length;
         throw new Error(`${errors} APL error${errors === 1 ? '' : 's'} block deployment; see the log panel.`);
       }
-      const warningCount = validation.issues.length;
       if (hasAgentNodes(currentWorkflow.nodes)) {
         const providerStatus = await AiProvidersAPI.status(agentModelsOf(currentWorkflow.nodes));
         if (!providerStatus.configured) throw new Error(missingProviderMessage(providerStatus.unconfiguredModels));
@@ -496,6 +495,12 @@ export default function App() {
             item.id === deployWorkflow.id ? deployWorkflow : item));
         }
       }
+      // The deployment also checks what the document alone cannot tell: task forms and the entity they fill.
+      const known = new Set(validation.issues.map((issue) => `${issue.code} ${issue.path ?? ''} ${issue.message}`));
+      const deployIssues = ((response as Partial<DeploymentResult>).validationIssues ?? [])
+        .filter((issue) => !known.has(`${issue.code} ${issue.path ?? ''} ${issue.message}`));
+      if (deployIssues.length > 0) setSimulationLogs(prev => [...prev, ...issuesToLogs(deployIssues, currentWorkflow.nodes)]);
+      const warningCount = validation.issues.length + deployIssues.length;
       const { processInstanceId } = await EngineAPI.startProcess(response.processKey, payload, activeProject?.id, entityKey);
       const instance = await EngineAPI.getInstance(processInstanceId, activeProject?.id);
       setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-2`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Abada Engine', nodeType: 'event', status: 'success', message: `${gitManaged ? 'Using' : 'Deployed'} [${response.processKey}] v${response.version}: started live instance ${processInstanceId}.` }]);
@@ -508,6 +513,7 @@ export default function App() {
       // The instance view, with the audit trail open, plays the new run from its first step (M5 S5).
       openDetailFrom({ view: 'designer' }, instance, undefined, { justStarted: true });
     } catch (err: any) {
+      if (err instanceof DeploymentRefusedError) setSimulationLogs(prev => [...prev, ...issuesToLogs(err.issues, currentWorkflow.nodes)]);
       setSimulationLogs(prev => [...prev, { id: `deploy-${Date.now()}-err`, timestamp: new Date().toLocaleTimeString(), nodeId: 'system', nodeTitle: 'Deploy & Start Error', nodeType: 'event', status: 'error', message: `Deploy & Start failed: ${err.message}` }]);
       showToast('error', err.message || 'Deployment failed');
     } finally {

@@ -4,7 +4,9 @@ import {
   FormField, FormSchema, FormSection, GRID_COLUMNS, isChoice, isInput, isMulti, isText, optionsOf, patternProblem,
 } from '@/features/inbox/formSchema';
 import { visibilityProblem } from '@/features/inbox/visibility';
-import { locate, maxSpan, stepStarts } from './formModel';
+import type { EntityTypeModel } from '@/lib/entity/entityTypeModel';
+import { canLink, inheritedRules } from '@/lib/forms/entityLink';
+import { locate, maxSpan, stepStarts, unlinkedField } from './formModel';
 import { Prop, inputClass } from '../DesignerControls';
 
 export type Selection = { kind: 'field'; id: string } | { kind: 'section'; id: string } | null;
@@ -12,6 +14,9 @@ export type Selection = { kind: 'field'; id: string } | { kind: 'section'; id: s
 interface FormPropertiesProps {
   schema: FormSchema;
   selection: Selection;
+  /** The entity type the form is linked to, and the form with that type's rules. */
+  entityType?: EntityTypeModel;
+  effective?: FormSchema;
   onField: (id: string, patch: Partial<FormField>, coalesceKey?: string) => void;
   onSpan: (id: string, span: number) => void;
   onSection: (id: string, patch: Partial<FormSection>, coalesceKey?: string) => void;
@@ -40,10 +45,44 @@ const VariableInput: React.FC<{ schema: FormSchema; field: FormField; onRename: 
   );
 };
 
+/** Which entity field this one fills, and the rules it takes from there. */
+const EntityLinkInput: React.FC<{
+  schema: FormSchema; field: FormField; type: EntityTypeModel; effective?: FormSchema; onLink: (patch: Partial<FormField>) => void;
+}> = ({ schema, field, type, effective, onLink }) => {
+  const entity = type.fields.find((candidate) => candidate.name === field.entityField);
+  const taken = schema.fields.filter((other) => other.id !== field.id).map((other) => other.entityField);
+  const offered = type.fields.filter((candidate) => candidate.name === field.entityField
+    || (!taken.includes(candidate.name) && canLink(field, candidate)));
+  const rules = entity ? inheritedRules(entity) : [];
+  const unlink = () => {
+    const own = unlinkedField(field, effective?.fields.find((candidate) => candidate.id === field.id) ?? field);
+    onLink({ entityField: undefined, options: own.options });
+  };
+  return (
+    <Prop label={`Fills a field of ${type.name || type.key}`} htmlFor="prop-entity-field"
+      hint={!entity ? (offered.length === 0 ? 'No free field of this entity takes this kind of value.' : 'Not linked: the value stays a process variable only.') : (
+        <>
+          {rules.length > 0 ? <>Rules from the entity: {rules.join('; ')}. This form may be stricter, not looser.</> : 'Copied into the entity; it adds no rule.'}
+          {entity.classification === 'pii' && <span className="block">Personal data: encrypted in the sealed entity.</span>}
+          {entity.required && !field.required && field.type !== 'boolean' && (
+            <span className="block text-saffron">The entity requires it: make it required here, unless another step fills it.</span>
+          )}
+        </>
+      )}>
+      <select id="prop-entity-field" className={inputClass} value={field.entityField ?? ''}
+        onChange={(event) => (event.target.value ? onLink({ entityField: event.target.value }) : unlink())}>
+        <option value="">Not linked</option>
+        {field.entityField && !entity && <option value={field.entityField}>{field.entityField} (missing)</option>}
+        {offered.map((candidate) => <option key={candidate.name} value={candidate.name}>{candidate.label || candidate.name}</option>)}
+      </select>
+    </Prop>
+  );
+};
+
 const numberOrUndefined = (value: string): number | undefined => (value === '' ? undefined : Number(value));
 
 export const FormProperties: React.FC<FormPropertiesProps> = ({
-  schema, selection, onField, onSpan, onSection, onStepStart, onRemoveSection,
+  schema, selection, entityType, effective, onField, onSpan, onSection, onStepStart, onRemoveSection,
 }) => {
   if (!selection) {
     return <p className="text-[12px] leading-relaxed text-sand">Select a field on the canvas to edit it, or a section title to edit the section.</p>;
@@ -118,6 +157,9 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
       </Prop>
       {isInput(field) && (
         <VariableInput schema={schema} field={field} onRename={(id) => set({ id })} />
+      )}
+      {isInput(field) && entityType && (
+        <EntityLinkInput schema={schema} field={field} type={entityType} effective={effective} onLink={(patch) => set(patch)} />
       )}
       {field.type === 'display' && (
         <Prop label="Shows variable" htmlFor="prop-variable">
@@ -244,8 +286,11 @@ export const FormProperties: React.FC<FormPropertiesProps> = ({
             </Prop>
           )}
           {isChoice(field) && (
-            <Prop label="Options, one per line" htmlFor="prop-options" hint="The engine refuses a value that is not one of these.">
-              <textarea id="prop-options" rows={4} className={`${inputClass} h-auto py-1.5`}
+            <Prop label="Options, one per line" htmlFor="prop-options" hint={field.entityField && !field.options?.length
+              ? 'Taken from the entity. List some of them here to offer fewer, or to label them: value | label.'
+              : 'The engine refuses a value that is not one of these.'}>
+              <textarea id="prop-options" rows={4}
+                placeholder={effective?.fields.find((candidate) => candidate.id === field.id)?.options?.map((option) => (typeof option === 'string' ? option : option.value)).join('\n')} className={`${inputClass} h-auto py-1.5`}
                 value={optionsOf(field).map((option) => option.label === option.value ? option.value : `${option.value} | ${option.label}`).join('\n')}
                 onChange={(event) => set({
                   options: event.target.value.split('\n').map((line) => {

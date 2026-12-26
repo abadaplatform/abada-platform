@@ -5,6 +5,7 @@ import com.abada.engine.bpmn.compatibility.ValidationSeverity;
 import com.abada.engine.core.model.EntityAttachMeta;
 import com.abada.engine.core.model.EntityBindingMeta;
 import com.abada.engine.core.model.ParsedProcessDefinition;
+import com.abada.engine.forms.FormSnapshotService;
 import com.abada.engine.parser.AplParser;
 import com.abada.engine.persistence.PersistenceService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -16,10 +17,13 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -31,7 +35,8 @@ import org.springframework.stereotype.Service;
  * editing the type never changes what a deployed process seals.
  *
  * <p>Checks: the type exists in the project; every mapped name is a declared
- * top-level field; every required field is mapped; a mapping that reads one
+ * top-level field; every required field is mapped or filled by a linked form
+ * field (which needs no mapping: {@code ${variable}} is pinned for it); a mapping that reads one
  * declared variable ({@code ${name}}) has a compatible declared type. A change
  * process the type lists but the project has not deployed is a warning: those
  * processes run in {@code change} mode, which arrives with B4.
@@ -42,6 +47,8 @@ public class EntityBindingService {
     public static final String BINDING_CODE = "ABADA-APL-ENTITY-002";
     /** A change process listed by the type is not deployed in the project. */
     public static final String CHANGE_PROCESS_CODE = "ABADA-APL-ENTITY-003";
+    /** A linked form field that does not surely fill a required entity field, or is not copied (warning). */
+    public static final String LINK_CODE = "ABADA-APL-ENTITY-004";
 
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -75,8 +82,11 @@ public class EntityBindingService {
      * version a {@code create} binding seals against. Reading pins nothing here:
      * every entity version names its own type version. Nothing happens for a
      * process that uses no entity.
+     *
+     * @param linked the fields of the process's task forms that are linked to an Entity Type
      */
-    public Resolution resolve(String projectId, ParsedProcessDefinition definition, byte[] source, String deployedBy) {
+    public Resolution resolve(String projectId, ParsedProcessDefinition definition, byte[] source, String deployedBy,
+            List<FormSnapshotService.LinkedField> linked) {
         EntityBindingMeta meta = definition.getEntityBinding();
         if (meta == null && definition.getEntityAttaches().isEmpty()) {
             return new Resolution(null, List.of(), List.of());
@@ -102,7 +112,13 @@ public class EntityBindingService {
         if (meta.mode() == EntityBindingMeta.Mode.READ) return new Resolution(null, errors, warnings);
         EntityTypeDocument type = loaded.document();
         Map<String, String> declared = declaredVariableTypes(source);
-        for (Map.Entry<String, String> mapped : meta.mapping().entrySet()) {
+        Map<String, String> mapping = withLinkedFields(meta, type, linked, errors, warnings);
+        if (mapping.isEmpty() && errors.isEmpty()) {
+            errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity", "this process fills no field of"
+                    + " Entity Type '" + type.key() + "': link a task form to it, or write metadata.entity.mapping"));
+            return new Resolution(null, errors, warnings);
+        }
+        for (Map.Entry<String, String> mapped : mapping.entrySet()) {
             String pointer = "/metadata/entity/mapping/" + mapped.getKey();
             EntityTypeDocument.Field field = type.field(mapped.getKey());
             if (field == null) {
@@ -121,9 +137,10 @@ public class EntityBindingService {
             }
         }
         for (EntityTypeDocument.Field field : type.fields()) {
-            if (field.required() && !meta.mapping().containsKey(field.name())) {
+            if (field.required() && !mapping.containsKey(field.name())) {
                 errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/mapping",
-                        "required field '" + field.name() + "' of Entity Type '" + type.key() + "' is not mapped"));
+                        "required field '" + field.name() + "' of Entity Type '" + type.key()
+                                + "' is not mapped and no linked form field fills it"));
             }
         }
         if (type.businessKey().fromStartInput() != null && !declared.isEmpty()
@@ -151,7 +168,62 @@ public class EntityBindingService {
             }
         }
         return new Resolution(new Binding(type.key(), pinned.version(), meta.mode().wireName(),
-                meta.sealOn().wireName(), meta.mapping()), List.of(), warnings);
+                meta.sealOn().wireName(), mapping), List.of(), warnings);
+    }
+
+    /**
+     * The mapping to pin: what the process wrote, then {@code ${variable}} for
+     * each linked form field it did not map. A mapping written by hand wins.
+     */
+    private static Map<String, String> withLinkedFields(EntityBindingMeta meta, EntityTypeDocument type,
+            List<FormSnapshotService.LinkedField> linked, List<BpmnValidationIssue> errors,
+            List<BpmnValidationIssue> warnings) {
+        Map<String, String> mapping = new LinkedHashMap<>(meta.mapping());
+        Map<String, List<FormSnapshotService.LinkedField>> byField = new LinkedHashMap<>();
+        Set<String> otherForms = new LinkedHashSet<>();
+        for (FormSnapshotService.LinkedField field : linked) {
+            if (field.link().entityType().equals(type.key())) {
+                byField.computeIfAbsent(field.link().entityField(), name -> new ArrayList<>()).add(field);
+            } else if (otherForms.add(field.formKey())) {
+                warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, field.nodeId(), "form '" + field.formKey()
+                        + "' is linked to Entity Type '" + field.link().entityType() + "', but this process creates '"
+                        + type.key() + "': its fields are not copied into the entity"));
+            }
+        }
+        for (EntityTypeDocument.Field field : type.fields()) {
+            List<FormSnapshotService.LinkedField> sources = byField.get(field.name());
+            if (sources == null) continue;
+            Map<String, String> variables = new LinkedHashMap<>();
+            sources.forEach(source -> variables.putIfAbsent(source.link().variable(), source.formKey()));
+            if (!mapping.containsKey(field.name())) {
+                if (variables.size() > 1) {
+                    errors.add(issue(BINDING_CODE, ValidationSeverity.ERROR, "/metadata/entity/mapping", "field '"
+                            + field.name() + "' is filled by several form fields: " + variables.entrySet().stream()
+                                    .map(entry -> "'" + entry.getKey() + "' (form '" + entry.getValue() + "')")
+                                    .collect(Collectors.joining(", "))
+                            + "; use one variable name, or choose one in metadata.entity.mapping"));
+                    // Listed so it is not also reported as missing; the deployment is refused anyway.
+                    mapping.put(field.name(), expression(sources.getFirst()));
+                    continue;
+                }
+                mapping.put(field.name(), expression(sources.getFirst()));
+            }
+            String mapped = mapping.get(field.name()).strip();
+            List<FormSnapshotService.LinkedField> read = sources.stream()
+                    .filter(source -> expression(source).equals(mapped)).toList();
+            if (field.required() && !read.isEmpty() && read.stream().allMatch(source -> source.link().canBeBlank())) {
+                FormSnapshotService.LinkedField first = read.getFirst();
+                warnings.add(nodeIssue(ValidationSeverity.WARNING, LINK_CODE, first.nodeId(), "form '" + first.formKey()
+                        + "': field '" + first.link().variable() + "' can be left blank or hidden, and required entity field '"
+                        + field.name() + "' reads it when the process ends; unless another step sets it, the process"
+                        + " cannot complete"));
+            }
+        }
+        return mapping;
+    }
+
+    private static String expression(FormSnapshotService.LinkedField field) {
+        return "${" + field.link().variable() + "}";
     }
 
     /**
@@ -256,6 +328,12 @@ public class EntityBindingService {
             // The parser has already accepted the source.
         }
         return declared;
+    }
+
+    private static BpmnValidationIssue nodeIssue(ValidationSeverity severity, String code, String nodeId,
+            String message) {
+        return new BpmnValidationIssue(code, severity, message, null, nodeId, AplParser.LANGUAGE_VERSION, null, null,
+                null);
     }
 
     private static BpmnValidationIssue issue(String code, ValidationSeverity severity, String path, String message) {

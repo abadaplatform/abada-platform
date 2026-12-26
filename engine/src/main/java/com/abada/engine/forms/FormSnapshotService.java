@@ -4,6 +4,7 @@ import com.abada.engine.bpmn.compatibility.BpmnValidationIssue;
 import com.abada.engine.bpmn.compatibility.ValidationSeverity;
 import com.abada.engine.core.model.ParsedProcessDefinition;
 import com.abada.engine.core.model.TaskMeta;
+import com.abada.engine.entity.EntityTypeService;
 import com.abada.engine.parser.AplParser;
 import com.abada.engine.persistence.entity.ProjectResourceEntity;
 import com.abada.engine.project.ProjectTreeService;
@@ -13,6 +14,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,11 +36,19 @@ import org.springframework.stereotype.Service;
  * live outside the project, as with BPMN imports): the task then has no
  * engine-enforced form, as before 1.2. A form that resolves but is invalid
  * fails the deployment.
+ *
+ * <p>A form linked to an Entity Type is pinned with the entity's rules added
+ * ({@link FormEntityLink}), so editing the type changes nothing for open tasks
+ * either.
  */
 @Service
 public class FormSnapshotService {
     /** A task form that cannot be enforced. */
     public static final String FORM_CODE = "ABADA-FORM-001";
+    /** A form's link to an Entity Type that does not hold: unknown name, wrong type, or a looser rule. */
+    public static final String LINK_CODE = "ABADA-FORM-002";
+    /** An entity rule a form cannot check (warning). */
+    public static final String LINK_WARNING_CODE = "ABADA-FORM-003";
     private static final Logger log = LoggerFactory.getLogger(FormSnapshotService.class);
     private static final TypeReference<Map<String, Snapshot>> SNAPSHOTS = new TypeReference<>() {};
 
@@ -50,7 +60,12 @@ public class FormSnapshotService {
     public record Pinned(Snapshot snapshot, FormSchema form) {
     }
 
-    public record Resolution(Map<String, Snapshot> snapshots, List<BpmnValidationIssue> errors) {
+    /** One linked field of a task's form. */
+    public record LinkedField(String nodeId, String formKey, FormEntityLink.Link link) {
+    }
+
+    public record Resolution(Map<String, Snapshot> snapshots, List<LinkedField> links,
+            List<BpmnValidationIssue> errors, List<BpmnValidationIssue> warnings) {
         public boolean ok() {
             return errors.isEmpty();
         }
@@ -58,17 +73,23 @@ public class FormSnapshotService {
 
     private final ProjectTreeService trees;
     private final ObjectMapper json;
+    private final EntityTypeService types;
     /** Immutable per deployment, so caching by deployment id is safe (runtime invariant 3). */
     private final Map<String, Map<String, Pinned>> byDeployment = new ConcurrentHashMap<>();
 
-    public FormSnapshotService(ProjectTreeService trees, ObjectMapper json) {
+    public FormSnapshotService(ProjectTreeService trees, ObjectMapper json, EntityTypeService types) {
         this.trees = trees;
+        this.types = types;
         this.json = json;
     }
 
     public Resolution resolve(String projectId, ParsedProcessDefinition definition) {
         Map<String, Snapshot> snapshots = new TreeMap<>();
         List<BpmnValidationIssue> errors = new ArrayList<>();
+        List<BpmnValidationIssue> warnings = new ArrayList<>();
+        List<LinkedField> links = new ArrayList<>();
+        // Read once, and only when a form is linked.
+        Map<String, Optional<JsonNode>> documents = new HashMap<>();
         for (TaskMeta task : definition.getUserTasks().values()) {
             String formKey = task.getFormKey();
             if (formKey == null || formKey.isBlank()) continue;
@@ -77,8 +98,21 @@ public class FormSnapshotService {
             ProjectResourceEntity form = resource.get();
             JsonNode schema;
             try {
-                schema = json.readTree(form.getContent());
+                FormEntityLink.Result linked = FormEntityLink.resolve(json.readTree(form.getContent()),
+                        key -> documents.computeIfAbsent(key, type -> types.document(projectId, type)).orElse(null));
+                for (FormEntityLink.Problem problem : linked.problems()) {
+                    errors.add(issue(LINK_CODE, ValidationSeverity.ERROR, task.getId(),
+                            "form '" + formKey + "': " + problem.message(),
+                            "Fix the form or the entity type, then deploy again"));
+                }
+                for (FormEntityLink.Problem warning : linked.warnings()) {
+                    warnings.add(issue(LINK_WARNING_CODE, ValidationSeverity.WARNING, task.getId(),
+                            "form '" + formKey + "': " + warning.message(), null));
+                }
+                if (!linked.problems().isEmpty()) continue;
+                schema = linked.schema();
                 FormSchema.parse(schema);
+                linked.links().forEach(link -> links.add(new LinkedField(task.getId(), formKey.strip(), link)));
             } catch (IOException exception) {
                 errors.add(error(task.getId(), "form '" + formKey + "' is not valid JSON",
                         "Fix forms/" + form.getName() + " in the project, then deploy again"));
@@ -93,7 +127,7 @@ public class FormSnapshotService {
             snapshots.put(task.getId(), new Snapshot(formKey.strip(), form.getId(), form.getEntityVersion(),
                     form.getSha256(), schema));
         }
-        return new Resolution(snapshots, errors);
+        return new Resolution(snapshots, links, errors, warnings);
     }
 
     /** JSON for the definition column; null when the definition pins no form. */
@@ -129,7 +163,12 @@ public class FormSnapshotService {
     }
 
     private static BpmnValidationIssue error(String nodeId, String message, String resolution) {
-        return new BpmnValidationIssue(FORM_CODE, ValidationSeverity.ERROR, message, null, nodeId,
-                AplParser.LANGUAGE_VERSION, null, resolution, null);
+        return issue(FORM_CODE, ValidationSeverity.ERROR, nodeId, message, resolution);
+    }
+
+    private static BpmnValidationIssue issue(String code, ValidationSeverity severity, String nodeId, String message,
+            String resolution) {
+        return new BpmnValidationIssue(code, severity, message, null, nodeId, AplParser.LANGUAGE_VERSION,
+                null, resolution, null);
     }
 }

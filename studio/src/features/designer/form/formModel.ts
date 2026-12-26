@@ -8,6 +8,8 @@ import {
   FormCell, FormField, FormFieldType, FormSchema, FormSection, GRID_COLUMNS, MAX_ROW_CELLS, cellField, cellSpan,
   defaultSpan,
 } from '@/features/inbox/formSchema';
+import type { EntityTypeModel } from '@/lib/entity/entityTypeModel';
+import { canLink, entityFieldForm, linkForm } from '@/lib/forms/entityLink';
 
 export interface CellAt {
   section: number;
@@ -98,14 +100,57 @@ export function newField(schema: FormSchema, type: FormFieldType): FormField {
 /** Adds a field of `type` into a section (and row; -1 = new row). Returns the schema and the new field id. */
 export function addField(schema: FormSchema, type: FormFieldType, section = -1, row = -1): { schema: FormSchema; id: string } {
   const laid = withLayout(schema);
-  const field = newField(laid, type);
+  return insertField(laid, newField(laid, type), section, row);
+}
+
+function insertField(laid: FormSchema, field: FormField, section: number, row: number): { schema: FormSchema; id: string } {
   const targetSection = section < 0 ? laid.layout!.sections.length - 1 : section;
   const next = mapSections({ ...laid, fields: [...laid.fields, field] }, (sections) => {
-    const cell = { field: field.id, span: defaultSpan(type) };
+    const cell = { field: field.id, span: defaultSpan(field.type) };
     if (!place(sections, cell, targetSection, row)) place(sections, cell, targetSection, -1);
     return sections;
   });
   return { schema: next, id: field.id };
+}
+
+/**
+ * Adds the form field that fills an entity field, and links the form to its
+ * type. A field already writing the variable of that name is linked in place
+ * when its type allows; otherwise the new one takes a free name. Unchanged when
+ * no form field can fill it, or one already does.
+ */
+export function addEntityField(schema: FormSchema, type: EntityTypeModel, name: string, section = -1, row = -1): { schema: FormSchema; id: string } {
+  const entity = type.fields.find((field) => field.name === name);
+  const made = entity && entityFieldForm(entity);
+  const filled = schema.fields.find((field) => field.entityField === name);
+  if (!made || filled) return { schema, id: filled?.id ?? '' };
+  const laid = { ...withLayout(schema), entityType: type.key };
+  const same = laid.fields.find((field) => field.id === name);
+  if (same && !same.entityField && canLink(same, entity)) {
+    return { schema: updateField(laid, name, { entityField: name }), id: name };
+  }
+  let id = made.id;
+  for (let n = 2; laid.fields.some((field) => field.id === id); n++) id = `${made.id}_${n}`;
+  return insertField(laid, { ...made, id }, section, row);
+}
+
+/** Changes the entity type of a form, or unlinks it. Fields the new type does not declare keep working, unlinked. */
+export function setEntityType(schema: FormSchema, key: string | undefined, types: EntityTypeModel[]): FormSchema {
+  const names = types.find((type) => type.key === key)?.fields.map((field) => field.name) ?? [];
+  const linked = linkForm(schema, types).schema;
+  const { entityType: _previous, ...rest } = schema;
+  return {
+    ...rest,
+    ...(key && { entityType: key }),
+    fields: schema.fields.map((field, index) => (field.entityField && !names.includes(field.entityField)
+      ? unlinkedField(field, linked.fields[index]) : field)),
+  };
+}
+
+/** A field without its link; choices it took from the entity are written in, since a choice needs a list. */
+export function unlinkedField(field: FormField, effective: FormField): FormField {
+  const { entityField: _link, ...own } = field;
+  return own.options?.length || !effective.options?.length ? own : { ...own, options: effective.options };
 }
 
 /** Moves a field into a row (or a new row with -1); unchanged when that row is full. */

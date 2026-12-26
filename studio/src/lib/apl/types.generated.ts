@@ -156,7 +156,7 @@ export interface APLMetadata {
    */
   variables?: VariableDeclaration[];
   /**
-   * Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes and needs mapping; mode read starts on an existing entity and needs result_variable.
+   * Business Entity this process works on (ADR-004). mode create seals a new entity as version 1 when the instance completes: only fields that mapping or a linked task form fills enter it; mode read starts on an existing entity and needs result_variable.
    */
   entity?: {
     /**
@@ -172,7 +172,7 @@ export interface APLMetadata {
      */
     seal_on?: 'end';
     /**
-     * mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}.
+     * mode create: entity field name to an expression over the instance variables, e.g. ${applicant.name}. Not needed for a field that a task form linked to the type fills; an entry here wins over the link.
      */
     mapping?: {
       [k: string]: string;

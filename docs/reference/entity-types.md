@@ -146,6 +146,15 @@ without writing YAML, and opening a `*.entity.yaml` file edits it. **Design**,
 
 In a Git-managed project the file opens read-only, as other files do.
 
+## Forms linked to a type
+
+A task form can name an Entity Type and link its fields to the type's
+top-level fields. In the form editor, choose the type under **Entity**, then
+drag its fields into the form: label, type, choices and rules come from the
+type. The type stays the only place where those rules are written. See
+[linked forms](apl-node-reference.md#task-form-schema) and
+[how they fill the entity](business-entities.md#fields-filled-by-a-form).
+
 ## Not yet
 
 - A change process the type lists but the project has not deployed is a

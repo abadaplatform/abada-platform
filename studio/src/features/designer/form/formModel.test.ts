@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FormSchema, formProblems } from '@/features/inbox/formSchema';
+import { readEntityType } from '@/lib/entity/entityTypeModel';
 import {
-  addField, addSection, locate, maxSpan, moveField, nudgeField, removeField, removeSection, setSpan, setStepStarts,
+  addEntityField, addField, addSection, locate, maxSpan, moveField, nudgeField, removeField, removeSection, setEntityType, setSpan, setStepStarts,
   shiftInRow, updateField, withLayout,
 } from './formModel';
 
@@ -79,5 +80,53 @@ describe('editing', () => {
     expect(third.schema.layout!.steps![1].sections).toEqual([two.id, third.id]);
     expect(removeSection(third.schema, third.id).layout!.steps![1].sections).toEqual([two.id]);
     expect(setStepStarts(stepped, []).layout!.steps).toBeUndefined();
+  });
+});
+
+describe('entity link', () => {
+  const type = readEntityType(`
+metadata: { key: customer }
+fields:
+  - { name: name, type: string, required: true }
+  - { name: amount, type: enum, enum: [low, high] }
+  - { name: address, type: object }
+`).model!;
+
+  it('adds a linked field where it is dropped', () => {
+    const empty = withLayout({ title: 'x', fields: [] });
+    const { schema, id } = addEntityField(empty, type, 'name');
+    expect(id).toBe('name');
+    expect(schema.entityType).toBe('customer');
+    expect(schema.fields).toEqual([{ id: 'name', type: 'string', label: 'Name', required: true, entityField: 'name' }]);
+    expect(cells(schema)).toEqual([[['name:2']]]);
+  });
+
+  it('links the field already there under the same name instead of adding a second one', () => {
+    const { schema, id } = addEntityField(withLayout(flat), type, 'name');
+    expect(id).toBe('name');
+    expect(schema.fields).toHaveLength(flat.fields.length);
+    expect(schema.fields[0]).toEqual({ ...flat.fields[0], entityField: 'name' });
+  });
+
+  it('takes a free variable name when the field of that name cannot be linked', () => {
+    const { schema, id } = addEntityField(withLayout(flat), type, 'amount');
+    expect(id).toBe('amount_2');
+    expect(schema.fields.at(-1)).toMatchObject({ id: 'amount_2', type: 'select', entityField: 'amount' });
+  });
+
+  it('adds nothing for a field no form can fill, or one already filled', () => {
+    const laid = withLayout(flat);
+    expect(addEntityField(laid, type, 'address').schema).toBe(laid);
+    const linked = addEntityField(laid, type, 'name').schema;
+    expect(addEntityField(linked, type, 'name').schema).toBe(linked);
+  });
+
+  it('unlinking the form keeps its fields; choices taken from the entity are written in', () => {
+    const linked = addEntityField(addEntityField(withLayout(flat), type, 'name').schema, type, 'amount').schema;
+    const free = setEntityType(linked, undefined, [type]);
+    expect(free.entityType).toBeUndefined();
+    expect(free.fields.some((field) => field.entityField)).toBe(false);
+    expect(free.fields.at(-1)!.options).toEqual(['low', 'high']);
+    expect(formProblems(free)).toEqual([]);
   });
 });

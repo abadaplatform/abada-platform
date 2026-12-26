@@ -5,11 +5,15 @@ import com.abada.engine.bpmn.compatibility.ValidationSeverity;
 import com.abada.engine.persistence.entity.ProjectResourceEntity;
 import com.abada.engine.persistence.repository.ProjectResourceRepository;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
@@ -29,6 +33,8 @@ public class EntityTypeService {
     public static final String RULE_CODE = "ABADA-ENTITY-002";
     /** Another Entity Type of the project already uses the key. */
     public static final String DUPLICATE_CODE = "ABADA-ENTITY-003";
+
+    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
 
     /** One loaded type and the resource it came from. */
     public record Loaded(EntityTypeDocument document, ProjectResourceEntity resource) {}
@@ -97,6 +103,17 @@ public class EntityTypeService {
             }
         }
         return types;
+    }
+
+    /** One Entity Type of the project as its stored document, with every declared rule. */
+    public Optional<JsonNode> document(String projectId, String key) {
+        Loaded loaded = types(projectId).get(key);
+        if (loaded == null) return Optional.empty();
+        try {
+            return Optional.of(YAML.readTree(loaded.resource().getContent()));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Entity Type '" + key + "' no longer parses", exception);
+        }
     }
 
     /** The name of another ENTITY_TYPE resource that already uses the key, or null. */

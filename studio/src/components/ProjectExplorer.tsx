@@ -639,6 +639,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
     if (!newFormIn) return null;
     return (
       <FormEditor
+        projectId={projectId}
         initialSchema={emptyFormSchema()}
         location={`new form in ${newFormIn.path}/`}
         saving={busy}
@@ -758,6 +759,7 @@ export const ProjectExplorer: React.FC<ProjectExplorerProps> = ({
 
       return (
             <FormEditor
+              projectId={projectId}
               initialSchema={schema}
               location={`forms/${preview.name}`}
               saving={busy}

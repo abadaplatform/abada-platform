@@ -257,6 +257,14 @@ flow:
   will hold. When a deployed process maps a field, the editor names that
   process before you remove, rename or retype it. Details:
   [entity types](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/entity-types.md).
+- **Forms that fill an entity.** In the form editor, choose an entity type
+  under **Entity** in the palette, then click or drag its fields into the
+  form. Label, type, choices and rules are already filled in. The form may be
+  stricter than the entity, never looser, and it can still hold fields of its
+  own. A process that creates that entity needs no mapping for these fields.
+  Deploying it reports a form that contradicts the entity type and a required
+  entity field that nothing fills. Details:
+  [linked forms](https://github.com/abadaplatform/abada-platform/blob/dev/docs/reference/business-entities.md#fields-filled-by-a-form).
 - **Tool servers and other files.** The same **+** on `resources` creates a
   **Tool server (MCP)** from a form (its address, and for each tool whether
   agents may call it freely or a person approves first) with the YAML beside

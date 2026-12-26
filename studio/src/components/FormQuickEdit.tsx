@@ -132,7 +132,7 @@ export const FormQuickEdit: React.FC<{ projectId: string; formKey: string }> = (
         ))}
       </ul>
       {full && (
-        <FormEditor initialSchema={draft} location={`forms/${loaded.name}`} saving={saving}
+        <FormEditor projectId={projectId} initialSchema={draft} location={`forms/${loaded.name}`} saving={saving}
           onClose={() => setFull(false)} onSave={(schema) => void persist(schema)} />
       )}
     </div>
