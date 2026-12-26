@@ -282,6 +282,15 @@
         "on_exhausted": {
           "$ref": "#/$defs/nodeRef",
           "description": "Where to go when the limit is reached; without it an incident is opened. Must leave the loop."
+        },
+        "clear": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/variableName"
+          },
+          "description": "Variables removed each time the loop returns to this node, before it runs. A form that asks for the next item then opens empty instead of showing the previous one."
         }
       }
     },

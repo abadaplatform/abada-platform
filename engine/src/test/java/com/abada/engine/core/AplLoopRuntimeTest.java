@@ -207,6 +207,51 @@ class AplLoopRuntimeTest {
         }
     }
 
+    @Test
+    void aFormThatAsksForTheNextItemOpensEmptyAndACorrectionKeepsItsValues() {
+        String id;
+        try (ConfigurableApplicationContext context = startApplication()) {
+            context.getBean(DatabaseTestHelper.class).cleanup();
+            AbadaEngine engine = context.getBean(AbadaEngine.class);
+            deployResource(engine, "/apl/owners-loop.apl.yaml");
+            id = engine.startProcess("owners_loop", "alice", Map.of("full_name", "Suggested")).getId();
+            // The first pass shows what the process started with.
+            assertThat(engine.getProcessInstanceById(id).getVariables()).containsEntry("full_name", "Suggested");
+
+            complete(context, id, "enter", Map.of("full_name", "Amina", "email", "amina@example.org",
+                    "company", "Kivu Coffee", "more", true));
+        }
+
+        // The variables stay removed after a restart, and the others are kept.
+        try (ConfigurableApplicationContext context = startApplication()) {
+            AbadaEngine engine = context.getBean(AbadaEngine.class);
+            assertThat(engine.getProcessInstanceById(id).getVariables())
+                    .doesNotContainKeys("full_name", "email", "more")
+                    .containsEntry("company", "Kivu Coffee").containsEntry("enter_iteration", 2);
+
+            // An optional field left out does not take the first owner's value.
+            complete(context, id, "enter", Map.of("full_name", "Jean", "more", false));
+            assertThat(engine.getProcessInstanceById(id).getVariables())
+                    .containsEntry("full_name", "Jean").doesNotContainKey("email");
+
+            // A loop without clear is a correction: the values come back.
+            complete(context, id, "check", Map.of("note", "Spelling", "correct", false));
+            assertThat(engine.getProcessInstanceById(id).getActiveTokens()).containsExactly("check");
+            assertThat(engine.getProcessInstanceById(id).getVariables()).containsEntry("note", "Spelling");
+            complete(context, id, "check", Map.of("correct", true));
+            assertThat(engine.getProcessInstanceById(id).isCompleted()).isTrue();
+        }
+    }
+
+    private static void complete(ConfigurableApplicationContext context, String id, String step,
+            Map<String, Object> values) {
+        var task = context.getBean(TaskRepository.class).findAll().stream()
+                .filter(open -> open.getProcessInstanceId().equals(id) && open.getEndDate() == null
+                        && open.getTaskDefinitionKey().equals(step))
+                .findFirst().orElseThrow();
+        context.getBean(AbadaEngine.class).completeTask(task.getId(), "bob", List.of("clerks"), values);
+    }
+
     /** Completes the draft work item, then the review with the given decision. */
     private static void draftAndReview(ConfigurableApplicationContext context, String id, boolean approved) {
         ExternalTaskCommandService workers = context.getBean(ExternalTaskCommandService.class);

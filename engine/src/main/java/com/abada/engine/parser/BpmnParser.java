@@ -383,7 +383,7 @@ public class BpmnParser {
             if (onExhausted != null && !nodeIds.contains(onExhausted)) {
                 throw loopError(node.getId(), "abada:onExhausted target '" + onExhausted + "' is not a flow node");
             }
-            loops.put(node.getId(), new LoopMeta(node.getId(), iterations, onExhausted));
+            loops.put(node.getId(), new LoopMeta(node.getId(), iterations, onExhausted, List.of()));
         }
         return loops;
     }

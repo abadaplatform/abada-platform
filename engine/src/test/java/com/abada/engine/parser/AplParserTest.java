@@ -615,6 +615,23 @@ class AplParserTest {
     }
 
     @Test
+    void readsTheVariablesALoopClears() {
+        var definition = parser.parseDetailed(rework("      loop: { max_iterations: 3, clear: [comment, score] }"))
+                .definition();
+        assertThat(definition.getLoops().values()).singleElement()
+                .satisfies(loop -> assertThat(loop.clear()).containsExactlyInAnyOrder("comment", "score"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"comment", "[2nd]", "[a.b]", "[draft_iteration]"})
+    void rejectsAClearThatIsNotAListOfVariables(String value) {
+        assertThatThrownBy(() -> parser.parseDetailed(
+                rework("      loop: { max_iterations: 3, clear: " + value + " }")))
+                .isInstanceOf(BpmnValidationException.class)
+                .hasMessageContaining("loop.clear");
+    }
+
+    @Test
     void rejectsAnUndeclaredOnExhaustedTarget() {
         assertThatThrownBy(() -> parser.parseDetailed(
                 rework("      loop: { max_iterations: 3, on_exhausted: nowhere }")))
