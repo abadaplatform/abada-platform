@@ -1,76 +1,66 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/svg/abada-mark.svg">
+  <img src="brand/svg/abada-mark-deep.svg" alt="Abada" width="88">
+</picture>
+
 # Abada
 
 **Governed AI-driven business processes, on infrastructure you control.**
 
-[![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-34d399)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/abadaplatform/abada-platform?include_prereleases&color=34d399)](https://github.com/abadaplatform/abada-platform/releases)
+[![Release](https://img.shields.io/github/v/release/abadaplatform/abada-platform?color=34d399)](https://github.com/abadaplatform/abada-platform/releases)
 [![CI](https://github.com/abadaplatform/abada-platform/actions/workflows/build-mvn.yml/badge.svg?branch=dev)](https://github.com/abadaplatform/abada-platform/actions/workflows/build-mvn.yml)
-[![Docs](https://img.shields.io/badge/docs-abadaplatform.com-34d399)](https://docs.abadaplatform.com)
+[![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-34d399)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-34d399)](CONTRIBUTING.md)
 
-Abada is an open-source runtime for business processes in which AI agents, deterministic
-rules and people work together. It runs on your servers — PostgreSQL for process state and,
-from 1.2, RustFS (self-hosted, S3-compatible) for the files people attach to tasks — signs users
-in through your OIDC provider and calls only the model endpoint you configure. The engine — not the model, the worker or the UI — decides what an AI answer
-is allowed to change.
+[Website](https://abadaplatform.com) ·
+[Documentation](https://docs.abadaplatform.com) ·
+[Quickstart](https://docs.abadaplatform.com/user/quickstart/) ·
+[Use cases](https://docs.abadaplatform.com/user/use-cases/) ·
+[Roadmap](docs/development/roadmap.md)
+
+</div>
+
+Abada is an open-source, self-hosted process engine for work shared between AI agents,
+deterministic rules and people: refunds, KYC, complaints, lead triage. An agent can read the
+case, propose an answer or ask to use a tool. The engine decides what that is allowed to
+change, and records it.
 
 **Agents advise. Rules decide. Humans approve. PostgreSQL remembers.**
 
 <p align="center">
   <a href="https://abadaplatform.com/#studio">
-    <img src="docs/assets/studio-showcase.gif" alt="Abada Studio: a lead-triage process drawn top to bottom in BPMN notation; an agent step is designed and deployed, a second person approves, the audit trail keeps the record" width="800">
+    <img src="docs/assets/studio-showcase.gif" alt="Abada Studio: a lead-triage process is designed and deployed, an agent step runs, a second person approves, and the audit trail keeps the record" width="800">
   </a>
   <br>
-  <sub>Studio on a local 1.0.0-rc.6 stack, vertical layout in BPMN notation: design, run, approve, audit.
-  <a href="https://abadaplatform.com/#studio">Watch in HD</a> ·
-  <a href="docs/assets/studio-showcase.mp4?raw=true">Download MP4</a></sub>
+  <sub>Design, run, approve, audit. Recorded on 1.0.0-rc.6; newer screens are <a href="#a-look-at-studio">below</a>.
+  <a href="https://abadaplatform.com/#studio">Watch in HD</a></sub>
 </p>
 
-- **Sovereign.** No vendor cloud, no licence server, telemetry off by default; the running
-  platform never contacts us. It reaches only what you configure or enable: your model
-  providers, your tool servers, your identity provider and a public model price catalog
-  (daily, switchable off). Models can run inside your network. The Linux/macOS installer
-  sends one anonymous report when it finishes, which you can switch off
-  ([what it sends](https://docs.abadaplatform.com/user/privacy/)).
-- **Open.** AGPL-3.0, production use included. The worker SDK is Apache-2.0.
-- **Governed.** Model output is validated by the engine against a declared schema and
-  confidence threshold; invalid or low-confidence answers go to a person. Rules are
-  sandboxed CEL.
-- **Acts under policy.** Agents use tools from your MCP servers
-  under read, write or approval-required policies; a person approves each risky call with its
-  exact arguments, a crash never repeats a write blindly, and turns, tokens and spend are
-  bounded and priced by the engine. Agents can route a case and delegate a sub-case to another
-  governed process.
-- **Evidenced.** Every model call leaves an auditable record, and each release candidate
-  passes a recorded gate, including an end-to-end test you can rerun.
+## Try it
 
-New here? [Concepts](https://docs.abadaplatform.com/concepts/) introduces every capability in a
-few lines, and [Use cases](https://docs.abadaplatform.com/user/use-cases/) shows five runnable
-processes.
-
-Website: [abadaplatform.com](https://abadaplatform.com) · Documentation:
-[docs.abadaplatform.com](https://docs.abadaplatform.com)
-
-> **Try it in one command** — Docker is all you need:
-> `curl -fsSL https://install.abadaplatform.com/install.sh | bash`
->
-> If Abada looks useful to you, a ⭐ on GitHub helps other developers find it.
-
----
-
-## Quick start
-
-Docker is the only prerequisite.
+You need Docker with Compose v2.
 
 ```bash
 curl -fsSL https://install.abadaplatform.com/install.sh | bash
 ```
 
-The installer pulls the published images and starts Studio, the engine, the agent worker,
-PostgreSQL and (from 1.2) RustFS for task-form files, then prints the local URLs and development accounts. A Gemini key is
-optional at install time; you can add a model provider later in Studio.
+Open `http://studio.localhost`, sign in as `alice` / `alice`, and Studio sets up a starter
+process for you. To run its agent step, add a model provider in **Settings → AI Providers**:
+Gemini, OpenAI, Anthropic, DeepSeek, OpenRouter or any OpenAI-compatible endpoint, including
+one inside your network.
 
-From a clone of this repository:
+The installer sends one anonymous report when it finishes. Set `DO_NOT_TRACK=1` to turn it
+off ([what it sends](https://docs.abadaplatform.com/user/privacy/)).
+
+<details>
+<summary>Windows, or from a clone of this repository</summary>
+
+On Windows, follow the PowerShell steps in the
+[quickstart](https://docs.abadaplatform.com/user/quickstart/).
+
+From a clone:
 
 ```bash
 git clone https://github.com/abadaplatform/abada-platform.git
@@ -79,15 +69,65 @@ cd abada-platform
 ./release/abada-platform up dev
 ```
 
-Add `--telemetry` to start the bundled Grafana, Prometheus, Jaeger and Loki stack. See
-[`release/README.md`](release/README.md) for production deployment.
+Add `--telemetry` to start the bundled Grafana, Prometheus, Jaeger and Loki stack. Production
+deployment is covered in [`release/README.md`](release/README.md).
 
----
+</details>
 
-## A process in APL
+## What you get
 
-Processes are written in **APL**, the Abada Process Language: YAML that you can review,
-diff and keep in your own repository.
+- **Agent answers are checked before they count.** The engine validates each answer against
+  the schema and confidence threshold you declare. A malformed or weak answer goes to a
+  person, or wherever you route it.
+- **Agents that act, within limits.** Agents call tools on your MCP servers under a `read`,
+  `write` or `approval_required` policy. A person approves the exact arguments of a risky
+  call, and turns, tokens and spend are capped.
+- **Rules that stay deterministic.** Conditions and decision tables are sandboxed
+  [CEL](https://cel.dev), checked at deployment.
+- **Work for people.** Task inbox, forms with file uploads, approve or reject with a comment,
+  deadlines and escalation.
+- **Durable execution.** State, timers and jobs live in PostgreSQL and survive restarts and
+  engine failover. After a crash, an agent resumes from its journal and never repeats a write
+  blindly.
+- **An audit trail.** Every model call, decision and administrative change is recorded, and
+  Studio shows the path each case took.
+- **Improvement with approval.** Insight reports where people overrule an agent. A proposed
+  change can be replayed on recent cases, takes effect only once approved, and can be rolled
+  back in one click.
+- **Your infrastructure.** PostgreSQL for state, RustFS (S3-compatible) for files, your OIDC
+  provider and your model endpoint, all of which can run in your network. The running platform
+  never contacts us and telemetry is off by default. The one public address it reads is a model
+  price list, once a day, and you can switch that off.
+
+[Concepts](https://docs.abadaplatform.com/concepts/) explains each capability, what the engine
+guarantees and where that guarantee stops.
+
+## A look at Studio
+
+<table>
+  <tr>
+    <td width="50%"><img src="documentation/src/assets/screens/1.2/operations-overview.webp" alt="Operations overview: running and completed instances, open incidents, waiting tasks and AI cost"></td>
+    <td width="50%"><img src="documentation/src/assets/screens/1.2/incident-retry.webp" alt="A failed agent step highlighted on the diagram, with Retry and Retry on another model"></td>
+  </tr>
+  <tr>
+    <td>See what is running, blocked or waiting on you, and what the AI costs.</td>
+    <td>Fix a failed step where it failed, on another model if needed.</td>
+  </tr>
+  <tr>
+    <td><img src="documentation/src/assets/screens/1.2/decision-table-properties.webp" alt="A decision table edited in the properties panel, next to the process diagram"></td>
+    <td><img src="documentation/src/assets/screens/1.2/admin-audit-details.webp" alt="The administration audit trail, with the details of a refused project update"></td>
+  </tr>
+  <tr>
+    <td>Edit a process as a diagram or as YAML. Both are the same document.</td>
+    <td>Know who changed what, refused attempts included.</td>
+  </tr>
+</table>
+
+## A process is a YAML file
+
+Processes are written in **APL**, the Abada Process Language, so you can review, diff and
+version them like code. In this one, an agent ranks a sales lead, a rule routes it, and a
+person sees every important or doubtful case.
 
 ```yaml
 version: abada.io/v1
@@ -141,29 +181,26 @@ flow:
       type: end
 ```
 
-The model receives only the inputs the prompt declares. Its answer changes nothing until
-the engine has checked it against `output_schema` and `confidence_threshold`; a failing
-answer is routed to `sales-review` instead of the CRM. The whole run — state, tasks,
-history and every model attempt — is committed to PostgreSQL and survives a restart.
+More in [`examples/apl`](examples/apl): KYC onboarding, a refund agent with an approved write,
+support triage with delegation, scanned invoices. Every node type is in the
+[APL node reference](docs/reference/apl-node-reference.md). You can also import a
+[documented subset of BPMN 2.0](docs/reference/bpmn-support.md); unsupported constructs are
+rejected at deployment.
 
-A fuller version is in [`examples/apl/lead-triage-demo.apl.yaml`](examples/apl/lead-triage-demo.apl.yaml).
-Every node type is described in the [APL node reference](docs/reference/apl-node-reference.md).
-
----
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
   subgraph infra["Your infrastructure"]
     studio["Studio<br/>design · tasks · operations"]
     engine["Engine<br/>processes · rules · agent contract"]
-    db[("PostgreSQL")]
-    files[("RustFS<br/>task-form files (1.2)")]
+    db[("PostgreSQL<br/>state · history")]
+    files[("RustFS<br/>task files")]
     worker["Agent worker"]
-    workers["Your workers<br/>(Java SDK)"]
+    workers["Your workers"]
     idp["Your OIDC provider"]
-    model["Model endpoint<br/>(optional: in-network)"]
+    tools["Your MCP servers"]
+    model["Model endpoint<br/>(in-network or external)"]
   end
   studio --> engine
   engine --- db
@@ -171,100 +208,78 @@ flowchart LR
   worker -- "fetch · complete" --> engine
   workers -- "fetch · complete" --> engine
   worker --> model
+  worker --> tools
   studio -. sign-in .-> idp
   engine -. token validation .-> idp
 ```
 
-| Component | Role |
+A model call never runs inside a workflow transaction. The agent worker calls the model and
+reports back, and the engine validates the result before it enters process state
+([runtime state](docs/architecture/runtime-state.md)).
+
+| Directory | What it is |
 | --- | --- |
-| **Engine** (`engine/`) | Java 21 / Spring Boot. Executes APL and imported BPMN; owns process, task, timer, job and variable state in PostgreSQL; validates agent output; REST API v1. |
-| **Studio** (`studio/`) | React operator UI: visual and YAML authoring, dry runs, tasks, instance inspection, reviewed improvement proposals. |
-| **Agent worker** (`agent-worker/`) | Calls the model outside the database transaction and reports the result back through the engine's worker protocol, with durable leases and lock heartbeats. |
-| **Worker SDK** (`sdk/java/`) | Java client for building your own external workers (Apache-2.0). |
+| [`engine/`](engine) | The process engine and REST API. Java 21, Spring Boot. |
+| [`studio/`](studio) | The web UI for authoring, tasks, operations and administration. React, TypeScript. |
+| [`agent-worker/`](agent-worker) | Runs agent steps: calls models and MCP tools. |
+| [`sdk/java/`](sdk/java) | Java client for writing your own workers (Apache-2.0). |
 
-A model call never runs inside a workflow transaction. Its result enters process state
-only through an engine command that validates it — see
-[runtime state](docs/architecture/runtime-state.md) and
-[runtime semantics](docs/reference/runtime-semantics.md).
+## Is it for you?
 
----
+**Yes, if** an AI step must be checked before it changes data, people must approve some
+decisions, and you need the record of it all in your own PostgreSQL, behind your own identity
+provider.
 
-## Capabilities
-
-- **APL runtime:** agents, engine tasks, human tasks with forms, conditions, inclusive and
-  parallel gateways, decision tables, messages, signals, timers and event gateways.
-- **Agent governance:** output schema, confidence threshold and single result variable
-  enforced by the engine; `on_low_confidence`, `on_invalid_output` and `on_error` routes;
-  default-deny inputs; per-attempt evidence including token usage.
-- **Deterministic rules:** CEL for conditions and decision tables, rejected at deployment
-  when unsafe; script steps are opt-in and sandboxed.
-- **Durable execution:** atomic commands, versioned immutable definitions, transactional
-  outbox, durable leases and restart-safe work acquisition across engine replicas.
-- **Governed improvement:** execution facts feed proposals that take effect only as new
-  versions after human review.
-- **Security:** OIDC JWT validation, backend role-based permissions and audit history.
-- **Observability:** OpenTelemetry metrics, traces and structured logs, off by default.
-- **BPMN import:** a [documented subset](docs/reference/bpmn-support.md); unsupported
-  constructs are rejected at deployment.
-
----
-
-## When to use Abada
-
-**Use Abada when** an AI step must be checked before it changes any data; people must
-approve some decisions; you need an audit record of every model call; and you want all
-of it in your own PostgreSQL, behind your own identity provider.
-
-**Use something else when** you need very high throughput of pure code workflows
-(Temporal); full BPMN 2.0, CMMN and DMN coverage (Flowable, Camunda); a no-code
-integration tool (n8n); or a hosted service with an SLA today.
-
----
+**Look elsewhere if** you need very high throughput of pure code workflows (Temporal), full
+BPMN 2.0, CMMN and DMN coverage (Flowable, Camunda), a no-code integration tool (n8n), or a
+hosted service with an SLA today.
 
 ## Status
 
-- **Current release:** [`1.2.1`](docs/release-notes/1.2.1-release-notes.md), an
-  evaluation release. Past releases and what each one added are in the
-  [release notes](docs/release-notes/).
-- **Supported setup:** self-hosted Docker Compose, with one or more engine instances on
-  PostgreSQL. From 1.2, self-hosted installations also run RustFS for files uploaded to
-  task forms (PostgreSQL keeps their metadata).
-- **Not yet:** public-cloud production certification and an independent security review.
-  See the [deployment support matrix](docs/reference/deployment-support.md) and the
-  [roadmap](docs/development/roadmap.md).
+The current release is [`1.2.1`](docs/release-notes/1.2.1-release-notes.md), an evaluation
+release. It is supported on self-hosted Docker Compose, with one or more engine instances. It
+has not yet had an independent security review or a public-cloud production certification; the
+[deployment support matrix](docs/reference/deployment-support.md) has the details.
 
----
+**Next, in 1.3.0** (on the `dev` branch, planned for late January 2027):
+
+- **Business Entities:** a process seals its result as a signed, versioned record that other
+  processes can use, and that changes only through an approved request.
+- **Git sync:** link a project to a branch of any Git server, read-only or both ways.
+- **Kubernetes:** a Helm chart for the engine, Studio and the agent worker.
+- **Messages and schedules:** start a process on a message, a date or a recurring schedule.
+
+The [roadmap](https://github.com/abadaplatform/abada-platform/blob/dev/docs/development/roadmap.md)
+lists what follows, and the [release notes](docs/release-notes/) what each version added.
 
 ## Documentation
 
-- [Platform overview](docs/platform-overview.md) and [architecture](docs/architecture/overview.md)
-- [APL specification](docs/reference/apl-specification.md) and [node reference](docs/reference/apl-node-reference.md)
-- [Agent worker](docs/reference/agent-worker.md) and [external worker protocol](docs/reference/external-worker-protocol-v1.md)
-- [API reference](docs/development/api.md) and [runtime semantics](docs/reference/runtime-semantics.md)
-- [Observability](docs/operations/observability.md) · [Release notes](docs/release-notes/)
-
----
+| To | Read |
+| --- | --- |
+| Build your first process | [Tutorial: a reviewed AI reply](https://docs.abadaplatform.com/user/first-workflow/) |
+| Give an agent tools | [Tutorial: an agent that acts](https://docs.abadaplatform.com/user/tutorial-agent-that-acts/) |
+| Write APL | [Specification](docs/reference/apl-specification.md) and [node reference](docs/reference/apl-node-reference.md) |
+| Write a worker or call the API | [Worker protocol](docs/reference/external-worker-protocol-v1.md) and [API v1](docs/reference/api-v1.md) |
+| Run it in production | [Production guide](https://docs.abadaplatform.com/user/production/) and [observability](docs/operations/observability.md) |
+| Understand the design | [Architecture](docs/architecture/overview.md) and [runtime semantics](docs/reference/runtime-semantics.md) |
 
 ## Contributing
 
-Contributions of every size are welcome — a doc fix, a new example process, a bug report
-from your first install, or a worker client in another language.
+Contributions of every size are welcome: a doc fix, an example process, a bug report from your
+first install, a worker client in another language. Start with
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and the
+[good first issues](https://github.com/abadaplatform/abada-platform/labels/good%20first%20issue).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-- Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and the issues labelled
-  [`good first issue`](https://github.com/abadaplatform/abada-platform/labels/good%20first%20issue).
-- [`AGENTS.md`](AGENTS.md) is the full working agreement: tests with every change,
-  PostgreSQL as the reference for persistence behaviour, documentation updated alongside
-  code, focused pull requests into `dev`, and Conventional Commit messages.
-- Report security issues privately, as described in [`SECURITY.md`](SECURITY.md).
-- Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Please report security issues privately, as described in [`SECURITY.md`](SECURITY.md).
 
----
+If Abada looks useful to you, a star helps other developers find it.
 
 ## Licence
 
 Copyright © 2025–2026 Patrick Bashizi.
 
-Abada is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). The
-Java worker SDK in [`sdk/java`](sdk/java) is licensed under the
+Abada is licensed under the [GNU Affero General Public License v3.0 only](LICENSE), production
+use included. The Java worker SDK in [`sdk/java`](sdk/java) is licensed under the
 [Apache License 2.0](sdk/java/LICENSE). Releases up to and including `1.0.0-rc.5` were
 published under the MIT License.
