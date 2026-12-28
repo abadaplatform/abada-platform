@@ -1,0 +1,166 @@
+---
+title: Documentation de la plateforme Abada
+description: "Orchestration agentique sur un socle transactionnel ACID : création dans Studio, APL natif, Agent Worker durable et moteur Insight gouverné."
+template: splash
+hero:
+  tagline: "L'environnement d'exécution auto-hébergé pour les processus métier gouvernés et pilotés par l'IA : les agents conseillent, les règles décident, les humains approuvent, PostgreSQL conserve l'état."
+  actions:
+    - text: Démarrage rapide
+      link: /fr/user/quickstart/
+      icon: rocket
+      variant: primary
+    - text: Concepts
+      link: /fr/concepts/
+      icon: open-book
+      variant: secondary
+    - text: Suivre le tutoriel
+      link: /fr/user/first-workflow/
+      icon: right-arrow
+      variant: secondary
+    - text: Commencer à développer
+      link: /fr/developer/
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+![Une instance terminée dans Abada Studio : le parcours suivi, avec le rejet d’un réviseur et la révision de l’agent, à côté de la piste d’audit](../../../assets/screens/tutorial/22-instance-history.webp)
+
+<div style="text-align:center;margin:1.5rem 0 2rem;padding:1rem;background:var(--sl-color-bg-nav);border:1px solid var(--sl-color-gray-5);border-radius:8px;font-family:monospace;font-size:0.95rem;">
+  curl -fsSL https://install.abadaplatform.com/install.sh | bash
+</div>
+
+<CardGrid>
+  <Card title="Le socle transactionnel ACID" icon="approve-check-circle">
+    PostgreSQL fait autorité. Le moteur verrouille, valide, fait avancer et
+    persiste l'état, écrit l'historique, les faits et les enregistrements de
+    l'outbox, puis enregistre le tout en une seule transaction sur l'état du
+    processus.
+  </Card>
+  <Card title="Studio est l’espace de conception" icon="laptop">
+    Le canevas et le YAML APL représentent un seul document. Le moteur valide
+    pendant l’édition, le Dry Run reste local et simulé, et Deploy &amp; Start
+    déclenche l’exécution durable.
+  </Card>
+  <Card title="Les agents sont des tâches durables" icon="seti">
+    Les nœuds agent deviennent des tâches externes exécutées via le protocole
+    worker. Le moteur n’appelle jamais un modèle au sein d’une transaction
+    de processus.
+  </Card>
+  <Card title="Les agents agissent sous contrôle" icon="puzzle">
+    Les agents utilisent les outils de serveurs MCP gouvernés : les lectures
+    sont libres, les écritures sont journalisées avant leur exécution et les
+    appels soumis à approbation attendent une validation humaine. Un crash
+    ne relance pas aveuglément une écriture. Disponible depuis `1.1.0-rc.2`.
+  </Card>
+  <Card title="Les processus se composent" icon="random">
+    Une étape peut appeler un autre processus, et un agent peut déléguer un
+    sous-cas à un autre processus. Seules les sorties déclarées sont renvoyées
+    et la filiation relie chaque processus enfant. Disponible depuis `1.1.0-rc.2`.
+  </Card>
+  <Card title="L’optimisation reste gouvernée" icon="document">
+    Le moteur Insight transforme les faits des processus terminés en
+    propositions APL validées. Leur mise en production exige toujours une
+    revue humaine explicite. Aucune application automatique.
+  </Card>
+</CardGrid>
+
+## Les agents conseillent, les règles décident, les humains approuvent, PostgreSQL conserve l’état
+
+Abada exécute des processus métier dans lesquels l’IA accomplit un véritable
+travail, sous des règles vérifiables :
+
+- **APL est le langage des processus.** Studio représente le YAML
+  `abada.io/v1` sous forme de diagramme, et le moteur le compile directement
+  en graphe exécutable. Les fichiers BPMN 2.0 peuvent être importés et exécutés
+  sur le même moteur, avec les étapes agent et revue propres à Abada.
+- **Le moteur fait respecter le contrat.** Chaque réponse d’agent est vérifiée
+  selon son schéma et son seuil de confiance avant d’entrer dans le processus ;
+  les règles et les tables de décision sont évaluées de façon déterministe
+  dans la transaction.
+- **Des processus métier complets.** Les étapes peuvent se répéter avec une
+  limite, gérer les erreurs et les délais, contourner des réponses d’IA
+  insuffisamment fiables, attendre une décision humaine accompagnée d’un
+  commentaire obligatoire, déclencher une escalade en cas de retard et
+  basculer vers un autre modèle lorsqu’un fournisseur applique une limite
+  de débit.
+- **Des agents capables d’agir.** Les agents utilisent les outils des serveurs
+  MCP d’un projet, selon des politiques de lecture, d’écriture ou d’approbation.
+  Une personne approuve chaque appel sensible avec ses arguments exacts ;
+  le nombre de tours, les jetons et les dépenses sont plafonnés. Un agent de
+  routage choisit parmi les routes déclarées, et un agent peut déléguer un
+  sous-cas à un autre processus gouverné.
+- **Une preuve pour chaque décision.** Chaque tentative d’agent, décision,
+  route et appel d’outil figure dans la piste d’audit, sans exposer les prompts,
+  les secrets ni le texte des commentaires. Le coût est calculé par le moteur.
+
+## Pour commencer
+
+<CardGrid>
+  <LinkCard title="Concepts" href="/fr/concepts/" description="Les capacités, leurs garanties côté moteur et leurs limites, expliquées en quelques lignes." />
+  <LinkCard title="Démarrage rapide" href="/fr/user/quickstart/" description="Installer la plateforme sur une seule machine." />
+  <LinkCard title="Tutoriel : une réponse IA soumise à revue" href="/fr/user/first-workflow/" description="Créer pas à pas un processus IA gouverné dans Studio, avec des captures d’écran." />
+  <LinkCard title="Tutoriel : un agent qui agit" href="/fr/user/tutorial-agent-that-acts/" description="Un agent de remboursement avec des outils, une écriture approuvée, un crash sans répétition et son coût." />
+  <LinkCard title="Cas d’usage" href="/fr/user/use-cases/" description="Cinq processus exécutables et ce que chacun illustre." />
+  <LinkCard title="Boucles, routes et décisions de revue" href="/fr/user/process-patterns/" description="Les structures nécessaires aux processus métier réels." />
+  <LinkCard title="Architecture" href="/fr/architecture/" description="Comment le cœur transactionnel sécurise l’exécution." />
+</CardGrid>
+
+## Parcours de la documentation
+
+1. **Guide utilisateur** — installer la plateforme, concevoir et exécuter des
+   processus, les exploiter et déployer la plateforme pour une équipe.
+2. **Architecture** — le cœur transactionnel, APL, l’exécution des agents,
+   Insight, le déploiement, le clustering et la sécurité.
+3. **Compatibilité et migration** — l’import BPMN, les dialectes et le sous-ensemble pris en charge.
+4. **Guide développeur** — le dépôt, le moteur, les contrats et les éléments
+   de preuve requis pour chaque changement.
+
+## État des versions
+
+Ces guides décrivent la branche `dev` actuelle.
+
+- **`1.2.1`** est la version d’évaluation actuelle : `1.2.0`, avec un
+  correctif de sécurité qui réserve les clés des fournisseurs d’IA et les
+  tâches d’agent à l’Agent Worker. Mettez à niveau toute installation
+  antérieure ; consultez les
+  [notes de version](https://github.com/abadaplatform/abada-platform/blob/main/docs/release-notes/1.2.1-release-notes.md).
+- **`1.2.0`** apporte le parcours détaillé d’une instance, une exécution
+  visible à un rythme humain, la correction d’incidents depuis une étape,
+  les formulaires avec fichiers, les agents capables de lire des documents
+  et un journal d’audit d’administration. Relancer l’installateur en une
+  ligne met à niveau une installation existante. Consultez les
+  [nouveautés de la version 1.2](/fr/release-notes/1-2/) et les
+  [notes de version](https://github.com/abadaplatform/abada-platform/blob/main/docs/release-notes/1.2.0-release-notes.md).
+- **`1.1.2`** : relancer l’installateur en une ligne met à niveau une
+  installation existante sans la réinstaller.
+- **`1.1.1`** : les clés sont vérifiées avant leur enregistrement, les
+  modèles sont récupérés auprès de chaque fournisseur, les tarifs sont lus
+  dans un catalogue public lorsqu’aucun tarif n’a été défini, Studio est mis
+  à jour dès qu’un fournisseur fonctionne ; plus d’erreur 500 lors de la
+  première connexion et l’installateur affiche ses instructions finales.
+  Consultez les
+  [notes de version](https://github.com/abadaplatform/abada-platform/blob/main/docs/release-notes/1.1.1-release-notes.md).
+- **`1.1.0`** (jalon M4, amélioration gouvernée) : signaux de correction par le réviseur,
+  de confiance et de coût pour les agents soumis à revue, rejeu d’une
+  modification proposée sur des cas enregistrés avant approbation,
+  restauration en un clic, édition par patch et boucle `for-each` bornée.
+  Consultez les
+  [notes de version](https://github.com/abadaplatform/abada-platform/blob/main/docs/release-notes/1.1.0-release-notes.md).
+- **`1.1.0-rc.2`** (jalon M3, agents capables d’agir) : serveurs d’outils
+  et politiques d’outils, approbations d’outils, journal des étapes et
+  écritures résistantes aux crashs, limites des agents, preuves et coûts,
+  agents de routage, appel de processus et délégation d’agents, mises à jour
+  des instances en direct et inspecteur d’étapes. Consultez les
+  [notes de version](https://github.com/abadaplatform/abada-platform/blob/main/docs/release-notes/1.1.0-rc.2-release-notes.md).
+- **`1.1.0-rc.1`** (jalon M2, processus métier réels) : boucles bornées,
+  routes d’erreur et de délai, niveaux de service appliqués, bascule de
+  modèle, décisions de revue avec commentaire obligatoire et incidents
+  relançables depuis Studio.
+- **`1.0.0-rc.8`** reste disponible. PostgreSQL est la source de vérité,
+  l’API v1 et le protocole worker v1 sont figés, et APL natif ainsi que le
+  sous-ensemble BPMN sont des interfaces d’exécution certifiées.
+
+Les critères de publication faisant autorité figurent dans la
+[feuille de route et les contrats](/fr/reference/contracts/).
