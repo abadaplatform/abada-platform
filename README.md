@@ -22,10 +22,10 @@
 
 </div>
 
-Abada is an open-source, self-hosted process engine for work shared between AI agents,
-deterministic rules and people: refunds, KYC, complaints, lead triage. An agent can read the
-case, propose an answer or ask to use a tool. The engine decides what that is allowed to
-change, and records it.
+Abada is an open-source, self-hosted engine for business processes where AI agents,
+deterministic rules and people work together. You describe the process, and Abada runs it from
+start to finish. An agent can read the case, propose an answer or ask to use a tool. The engine
+decides what that is allowed to change, and records it.
 
 **Agents advise. Rules decide. Humans approve. PostgreSQL remembers.**
 
