@@ -3,7 +3,9 @@ spring:
     name: abada-engine-${spring.profiles.active}
 
   datasource:
-      url: jdbc:h2:mem:abada;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false
+      # One database per application context: cached contexts keep their schedulers running, and
+      # on a shared database one of them would take the work another test is waiting for.
+      url: jdbc:h2:mem:${random.uuid};DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false
       driver-class-name: org.h2.Driver
       username: sa
       password:
@@ -55,6 +57,14 @@ logging:
     io.micrometer: WARN
 
 abada:
+  # Background work runs only when a test asks for it, never between a test and the next cleanup.
+  git:
+    sync:
+      enabled: false
+  jobs:
+    initial-delay-ms: 3600000
+  messages:
+    deliver-immediately: false
   # Tests on H2 keep file contents in memory; the RustFS tests use a container.
   files:
     store: memory
