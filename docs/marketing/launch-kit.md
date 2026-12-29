@@ -33,9 +33,8 @@ decide and humans approve — with PostgreSQL as the record of everything.
 
 **Tagline:** Agents advise. Rules decide. Humans approve. PostgreSQL remembers.
 
-**The problem:** Teams want AI inside real business processes (refunds, KYC, lead
-triage, claims), but a model answer that writes straight to a system of record is not
-acceptable in production. Agent frameworks run the model; they do not decide what the
+**The problem:** Teams want AI inside real business processes, but a model answer
+that writes straight to a system of record is not acceptable in production. Agent frameworks run the model; they do not decide what the
 answer is allowed to change, who approves it, or what the auditor sees afterwards.
 
 **What Abada does differently (each backed by docs):**
@@ -75,7 +74,7 @@ answer is allowed to change, who approves it, or what the auditor sees afterward
 
 > Hi HN, I'm Patrick. I built Abada because every "AI in the business process" demo I saw
 > let a model answer write directly to a system of record. That is fine for a demo and
-> unacceptable for refunds, KYC or claims.
+> unacceptable in a process a business depends on.
 >
 > Abada is a process engine (Java 21, Spring Boot, PostgreSQL and RustFS, both self-hosted) where:
 >
